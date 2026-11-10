@@ -22,6 +22,7 @@
 - **OCR 文本导出 / 本地翻译 / 译文导入**：点「导出英文OCR文本」对列表图片做 OCR，生成带机器稳定键 `===PAGE NNN===` 的 UTF-8 `.txt`（含 `path:` 行）；可点「本地翻译OCR文本」（Ollama 按页）或外部译成中文后点「导入译文并生成图/PDF」，按页序号映射回列表，在原图下方追加中文译文条写入 `translated_zh/`，可选再导出 PDF。Ollama 本地翻译路径保持不变。
 - **下载视频（yt-dlp）**：「设定」区点「下载视频…」
 - **下载图集（gallery-dl）**：「设定」区点「下载图集…」，粘贴 E-Hentai / ExHentai 等图集链接；未登录多为预览 webp，可勾选边下边转 jpg；原图需导入对应网站 Cookies（与视频下载共用 `cookies/`）
+- **视频放大（Real-ESRGAN）**：「设定」区点「视频放大…」，用官方 ncnn-vulkan 引擎把视频放大到 1080p / 2K / 4K（默认 2K）；长视频按段处理，可断点续跑，保留音轨
 - 底部状态栏提示进度与结果
 
 ## 环境要求
@@ -201,6 +202,21 @@ gallery-dl -d "%USERPROFILE%\Downloads" [--cookies cookies\e-hentai.org.txt] "ht
 `
 
 
+
+## 视频放大（Real-ESRGAN）
+
+主窗口「设定」区点 **视频放大…** 打开窗口（与 PDF / 下载功能互不影响）：
+
+1. **添加文件…** 或 **添加文件夹…** 把要放大的视频加入队列（可多选，按顺序处理）
+2. **目标分辨率**：默认 **2K（1440p）**，也可选 1080p / 4K。例如 720p 会放大到 2560×1440
+3. **模型**：默认 `realesr-general-x4v3`（适合真人 / 实拍 / 常见 AI 视频）；也可选 `realesrgan-x4plus` 或动漫用的 `realesr-animevideov3`
+4. **降噪强度**（仅通用模型）：0 保留更多质感，1 降噪更强。建议先用较小值，避免脸和头发发「塑料」。官方 ncnn 引擎若不支持 `-dn`，会按强度混合 `realesr-general-x4v3` 与 `realesr-general-wdn-x4v3`（稍慢）
+5. **编码器**：默认自动，有 NVIDIA 显卡时用 `hevc_nvenc`，否则 `libx264`。输出默认在源文件同目录，文件名为 `<原名>_2K.mp4`（也可另选文件夹）
+6. 未找到引擎时点 **安装放大引擎**：下载官方 [xinntao/Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN/releases) 的 Windows ncnn-vulkan 包到项目下已 gitignore 的 `tools/`（走 Vulkan，不用装 CUDA / PyTorch）。ffmpeg 复用系统已安装的（与「下载视频」相同；没有时窗口可提示 `winget install Gyan.FFmpeg`）
+7. 点 **开始放大**。长视频按约 8 秒一段：抽帧 → 放大 → 编码该段 → 删除帧，临时磁盘占用有上限；中断后再开同一文件会跳过已完成的分段。保留原音轨和帧率。**取消** 会结束当前进程
+
+后台线程 + 子进程（Windows 无黑框）运行，界面不卡；进度经队列交给 Tk 主线程（`after()` 轮询）。逻辑在 `video_upscale.py`（无 Tk 依赖，有单元测试）。命令行也可：`python video_upscale.py -i clip.mp4 --target 2K`。
+
 ## 本地 MT（Ollama）
 
 推荐使用 [Ollama](https://ollama.com) 作为本地 EN→ZH 引擎（质量通常优于 Argos）：
@@ -269,6 +285,8 @@ img-stitch-pdf/
 ├── cookie_grabber.py            # 获取 Cookies：专用 Edge 配置 + CDP 导出 Netscape cookies
 ├── get_cookies.py               # 命令行：python get_cookies.py login|export youtube|x|<网址>
 ├── video_dl.py                  # 下载视频：yt-dlp 命令构建 / 进度解析 / 队列与取消
+├── gallery_fetch.py             # 下载图集：gallery-dl 命令构建 / webp→jpg
+├── video_upscale.py             # 视频放大：Real-ESRGAN 分段放大 / 续跑 / 命令构建
 ├── ocr_backend.py               # PaddleOCR / EasyOCR 引擎与自动安装
 ├── create_desktop_shortcut.ps1  # 创建桌面快捷方式
 ├── requirements.txt             # 运行依赖（含可选翻译栈）

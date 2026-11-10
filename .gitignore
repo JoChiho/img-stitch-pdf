@@ -38,3 +38,10 @@ cookies/
 # Tool-owned Edge profile for 获取 Cookies (contains logins: NEVER commit)
 browser_profile/
 browser_profile_edge/
+
+# Real-ESRGAN ncnn-vulkan engine (downloaded by the upscale dialog)
+tools/
+
+# Per-video upscale work dirs (resume); removed on success
+.upscale_work_*/
+**/.upscale_work_*/
