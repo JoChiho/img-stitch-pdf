@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import threading
 from pathlib import Path
@@ -805,3 +806,20 @@ def test_build_command_youtube_adds_web_safari_client(tmp_path):
 def test_build_command_non_youtube_has_no_extractor_args(tmp_path):
     cmd = video_dl.build_command(["yt-dlp"], "https://x.com/a/status/1", tmp_path)
     assert "--extractor-args" not in cmd
+
+
+
+def test_popen_kwargs_utf8_replace():
+    kw = video_dl.popen_kwargs()
+    assert kw["text"] is True
+    assert kw["encoding"] == "utf-8"
+    assert kw["errors"] == "replace"
+    assert kw["env"]["PYTHONIOENCODING"] == "utf-8"
+    assert kw["env"]["PYTHONUTF8"] == "1"
+
+
+def test_configure_stdio_sets_env_and_is_safe():
+    video_dl.configure_stdio()
+    assert os.environ.get("PYTHONIOENCODING") == "utf-8"
+    assert os.environ.get("PYTHONUTF8") == "1"
+    video_dl.configure_stdio()

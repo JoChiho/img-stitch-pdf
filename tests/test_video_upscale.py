@@ -218,6 +218,10 @@ def test_build_encode_command_nvenc_and_x264(tmp_path: Path):
     assert "-c:v" in nv and nv[nv.index("-c:v") + 1] == "hevc_nvenc"
     assert "-cq" in nv
     assert any("scale=2560:1440" in a for a in nv)
+    assert any("format=yuv420p" in a for a in nv)
+    assert nv[nv.index("-pix_fmt") + 1] == "yuv420p"
+    assert nv[nv.index("-tag:v") + 1] == "hvc1"
+    assert "-movflags" in nv and nv[nv.index("-movflags") + 1] == "+faststart"
     assert nv[-1] == str(dest)
     x = vu.build_encode_command(
         "ffmpeg", "out/%08d.jpg", "30000/1001", 1920, 1080, dest, "libx264"
@@ -225,6 +229,10 @@ def test_build_encode_command_nvenc_and_x264(tmp_path: Path):
     assert x[x.index("-c:v") + 1] == "libx264"
     assert "-crf" in x
     assert x[x.index("-r") + 1] == "30000/1001"
+    assert x[x.index("-pix_fmt") + 1] == "yuv420p"
+    assert any("format=yuv420p" in a for a in x)
+    assert x[x.index("-movflags") + 1] == "+faststart"
+    assert "-tag:v" not in x
 
 
 def test_build_concat_and_mux(tmp_path: Path):
@@ -235,23 +243,36 @@ def test_build_concat_and_mux(tmp_path: Path):
     assert "file 'seg_0001.mp4'" in text
 
     mux = vu.build_mux_command(
-        "ffmpeg", lst, "src.mp4", "out.mp4", has_audio=True, audio_codec="aac", duration=16.0
+        "ffmpeg",
+        lst,
+        "src.mp4",
+        "out.mp4",
+        has_audio=True,
+        audio_codec="aac",
+        duration=16.0,
+        encoder="hevc_nvenc",
     )
     assert mux[mux.index("-f") + 1] == "concat"
     assert "-map" in mux and "1:a:0" in mux
     assert mux[mux.index("-c:a") + 1] == "copy"
     assert "-t" in mux
+    assert mux[mux.index("-tag:v") + 1] == "hvc1"
+    assert mux[mux.index("-movflags") + 1] == "+faststart"
 
     mux2 = vu.build_mux_command(
         "ffmpeg", lst, "src.mp4", "out.mp4", has_audio=True, audio_codec="pcm_blurry"
     )
     # unknown codec → aac transcode
     assert mux2[mux2.index("-c:a") + 1] == "aac"
+    assert mux2[mux2.index("-movflags") + 1] == "+faststart"
+    assert "-tag:v" not in mux2
 
     mux3 = vu.build_mux_command(
-        "ffmpeg", lst, "src.mp4", "out.mp4", has_audio=False
+        "ffmpeg", lst, "src.mp4", "out.mp4", has_audio=False, encoder="libx264"
     )
     assert "1:a:0" not in mux3
+    assert mux3[mux3.index("-movflags") + 1] == "+faststart"
+    assert "-tag:v" not in mux3
 
 
 def test_build_blend_command_expression():

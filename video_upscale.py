@@ -606,7 +606,7 @@ def build_encode_command(
     cq: int = NVENC_CQ,
     crf: int = X264_CRF,
 ) -> List[str]:
-    vf = f"scale={int(out_w)}:{int(out_h)}:flags=lanczos"
+    vf = f"scale={int(out_w)}:{int(out_h)}:flags=lanczos,format=yuv420p"
     cmd = [
         str(ffmpeg),
         "-y",
@@ -638,9 +638,12 @@ def build_encode_command(
             str(int(cq)),
             "-b:v",
             "0",
+            "-tag:v",
+            "hvc1",
         ]
     else:
         cmd += ["-c:v", ENCODER_X264, "-preset", "medium", "-crf", str(int(crf))]
+    cmd += ["-movflags", "+faststart"]
     cmd.append(str(dest))
     return cmd
 
@@ -666,6 +669,7 @@ def build_mux_command(
     has_audio: bool,
     audio_codec: Optional[str] = None,
     duration: Optional[float] = None,
+    encoder: Optional[str] = None,
 ) -> List[str]:
     cmd = [
         str(ffmpeg),
@@ -692,6 +696,10 @@ def build_mux_command(
         cmd += ["-map", "0:v:0", "-c:v", "copy"]
     if duration and duration > 0:
         cmd += ["-t", format_seconds(duration)]
+    enc = (encoder or "").strip().lower()
+    if enc in {ENCODER_NVENC, "hevc", "libx265"}:
+        cmd += ["-tag:v", "hvc1"]
+    cmd += ["-movflags", "+faststart"]
     cmd.append(str(dest))
     return cmd
 
@@ -1229,6 +1237,7 @@ class UpscaleRunner:
             has_audio=info.has_audio,
             audio_codec=info.audio_codec,
             duration=info.duration,
+            encoder=self.encoder,
         )
         import subprocess
 
@@ -1444,6 +1453,8 @@ def _ensure_numbered_frames(folder: Path) -> None:
 def _cli(argv: Optional[Sequence[str]] = None) -> int:
     import argparse
 
+    _vd.configure_stdio()
+
     p = argparse.ArgumentParser(description="用 Real-ESRGAN ncnn-vulkan 放大视频")
     p.add_argument("-i", "--input", required=True, help="输入视频")
     p.add_argument("-o", "--out-dir", default=None, help="输出目录（默认与源文件同目录）")
@@ -1456,7 +1467,14 @@ def _cli(argv: Optional[Sequence[str]] = None) -> int:
     args = p.parse_args(list(argv) if argv is not None else None)
 
     def log(msg: str) -> None:
-        print(msg, flush=True)
+        try:
+            print(msg, flush=True)
+        except UnicodeEncodeError:
+            enc = getattr(sys.stdout, "encoding", None) or "utf-8"
+            buf = getattr(sys.stdout, "buffer", None)
+            if buf is not None:
+                buf.write((msg + "\n").encode(enc, errors="replace"))
+                buf.flush()
 
     if args.install:
         try:

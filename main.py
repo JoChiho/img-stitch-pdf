@@ -5680,6 +5680,12 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
 
 def main() -> None:
+    try:
+        import video_dl as _vd
+
+        _vd.configure_stdio()
+    except Exception:
+        pass
     if tk is None:
         raise SystemExit("需要 tkinter 才能启动界面。请安装 python3-tk 或使用带 Tk 的 Python。")
     app = App()

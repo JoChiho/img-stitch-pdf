@@ -815,8 +815,22 @@ def format_progress(info: Dict[str, object]) -> str:
 # ---------------------------------------------------------------- processes
 
 
+def configure_stdio() -> None:
+    """UTF-8 stdout/stderr with replacement so a GBK Windows console will not crash on CJK or U+FFFD."""
+    os.environ.setdefault("PYTHONIOENCODING", "utf-8")
+    os.environ.setdefault("PYTHONUTF8", "1")
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(encoding="utf-8", errors="replace")
+        except (OSError, ValueError, AttributeError):
+            pass
+
+
 def popen_kwargs() -> dict:
-    """Common Popen kwargs: no console window on Windows, UTF-8 merged output."""
+    """Common Popen kwargs: no console window on Windows, UTF-8 merged output (errors=replace)."""
     env = dict(os.environ)
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONUTF8"] = "1"
