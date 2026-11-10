@@ -2452,15 +2452,13 @@ def get_video_upscale_encoder_config() -> str:
     import video_upscale as vu
 
     raw = load_config().get("video_upscale_encoder")
-    if isinstance(raw, str) and raw in vu.ENCODER_CHOICES:
-        return raw
-    return vu.DEFAULT_ENCODER
+    return vu.normalize_encoder_choice(raw if isinstance(raw, str) else None)
 
 
 def set_video_upscale_encoder_config(value: str) -> str:
     import video_upscale as vu
 
-    key = value if value in vu.ENCODER_CHOICES else vu.DEFAULT_ENCODER
+    key = vu.normalize_encoder_choice(value)
     data = load_config()
     data["video_upscale_encoder"] = key
     save_config(data)
@@ -2475,7 +2473,10 @@ class VideoUpscalePanel(ToolPanel):
 
     TAB_TITLE = "视频放大"
     TARGET_LABELS = (("2K", "2K（1440p）"), ("1080p", "1080p"), ("4K", "4K"))
-    ENCODER_LABELS = (("auto", "自动（优先 hevc_nvenc）"), ("hevc_nvenc", "HEVC NVENC"), ("libx264", "libx264"))
+    ENCODER_LABELS = (
+        ("h264", "H.264（兼容最好，Drive/手机可在线播）"),
+        ("hevc", "H.265/HEVC（体积更小）"),
+    )
 
     def __init__(self, master, app: "App") -> None:
         super().__init__(master, app)
@@ -2600,7 +2601,7 @@ class VideoUpscalePanel(ToolPanel):
         ttk.Label(row3, textvariable=self.denoise_label_var, style="Card.TLabel", width=8).pack(side=tk.LEFT)
         ttk.Label(row3, text="编码器：", style="Card.TLabel").pack(side=tk.LEFT, padx=(12, 0))
         enc_values = [lab for _k, lab in self.ENCODER_LABELS]
-        self._encoder_combo = ttk.Combobox(row3, values=enc_values, width=22, state="readonly")
+        self._encoder_combo = ttk.Combobox(row3, values=enc_values, width=40, state="readonly")
         self._encoder_combo.pack(side=tk.LEFT)
         self._encoder_combo.set(dict(self.ENCODER_LABELS).get(self.encoder_var.get(), enc_values[0]))
         self._encoder_combo.bind("<<ComboboxSelected>>", self._on_encoder_change)
@@ -2757,7 +2758,7 @@ class VideoUpscalePanel(ToolPanel):
 
     def _on_encoder_change(self, _evt=None) -> None:
         label = self._encoder_combo.get()
-        key = next((k for k, lab in self.ENCODER_LABELS if lab == label), "auto")
+        key = next((k for k, lab in self.ENCODER_LABELS if lab == label), self._vu.DEFAULT_ENCODER)
         self.encoder_var.set(set_video_upscale_encoder_config(key))
 
     def _on_denoise_change(self) -> None:

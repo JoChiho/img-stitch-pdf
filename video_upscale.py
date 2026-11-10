@@ -67,11 +67,16 @@ DEFAULT_TARGET = "2K"
 DEFAULT_MODEL = "realesr-general-x4v3"
 DEFAULT_DENOISE = 0.3
 DEFAULT_SEGMENT_SECONDS = 8.0
-DEFAULT_ENCODER = "auto"  # hevc_nvenc if available else libx264
+ENCODER_H264 = "h264"
+ENCODER_HEVC = "hevc"
+DEFAULT_ENCODER = ENCODER_H264
+ENCODER_CHOICES = (ENCODER_H264, ENCODER_HEVC)
+ENCODER_H264_NVENC = "h264_nvenc"
 ENCODER_NVENC = "hevc_nvenc"
 ENCODER_X264 = "libx264"
-ENCODER_CHOICES = (DEFAULT_ENCODER, ENCODER_NVENC, ENCODER_X264)
+ENCODER_X265 = "libx265"
 NVENC_CQ = 21
+NVENC_CQ_H264 = 19
 X264_CRF = 18
 
 # (id, native scales or None=x4-only, supports denoise blend, label)
@@ -186,7 +191,12 @@ def parse_encoder_list(text: str) -> List[str]:
         parts = s.split()
         if len(parts) >= 2 and len(parts[0]) >= 5 and parts[0][0] in "VAS":
             found.append(parts[1])
-        elif len(parts) >= 1 and parts[0] in (ENCODER_NVENC, ENCODER_X264, "h264_nvenc"):
+        elif len(parts) >= 1 and parts[0] in (
+            ENCODER_H264_NVENC,
+            ENCODER_NVENC,
+            ENCODER_X264,
+            ENCODER_X265,
+        ):
             found.append(parts[0])
     return found
 
@@ -195,19 +205,37 @@ def ffmpeg_has_encoder(encoders: Sequence[str], name: str) -> bool:
     return name in set(encoders)
 
 
+def normalize_encoder_choice(value: Optional[str]) -> str:
+    """Map UI / config / CLI aliases to ``h264`` or ``hevc``."""
+    pref = (value or DEFAULT_ENCODER).strip().lower()
+    if pref in {ENCODER_HEVC, ENCODER_NVENC, "h265", ENCODER_X265}:
+        return ENCODER_HEVC
+    if pref in {ENCODER_H264, ENCODER_H264_NVENC, ENCODER_X264, "x264", "avc", "avc1", "auto"}:
+        return ENCODER_H264
+    return DEFAULT_ENCODER
+
+
+def is_hevc_encoder(name: Optional[str]) -> bool:
+    n = (name or "").strip().lower()
+    return n in {ENCODER_HEVC, ENCODER_NVENC, ENCODER_X265, "h265"}
+
+
 def select_encoder(preference: Optional[str], encoders: Sequence[str]) -> str:
-    """``auto`` → hevc_nvenc if listed, else libx264. Unknown pref falls back to auto."""
-    pref = (preference or DEFAULT_ENCODER).strip().lower()
-    has_nvenc = ffmpeg_has_encoder(encoders, ENCODER_NVENC)
-    has_x264 = ffmpeg_has_encoder(encoders, ENCODER_X264) or True  # assume available
-    if pref == ENCODER_NVENC:
-        return ENCODER_NVENC if has_nvenc else ENCODER_X264
-    if pref == ENCODER_X264:
+    """Resolve a family (``h264`` / ``hevc``) to a concrete ffmpeg encoder.
+
+    H.264 prefers ``h264_nvenc``, then ``libx264``.
+    HEVC prefers ``hevc_nvenc``, then ``libx265``, then ``libx264``.
+    """
+    family = normalize_encoder_choice(preference)
+    if family == ENCODER_H264:
+        if ffmpeg_has_encoder(encoders, ENCODER_H264_NVENC):
+            return ENCODER_H264_NVENC
         return ENCODER_X264
-    # auto
-    if has_nvenc:
+    if ffmpeg_has_encoder(encoders, ENCODER_NVENC):
         return ENCODER_NVENC
-    return ENCODER_X264 if has_x264 else ENCODER_X264
+    if ffmpeg_has_encoder(encoders, ENCODER_X265):
+        return ENCODER_X265
+    return ENCODER_X264
 
 
 def probe_engine_help(exe, run=run_capture) -> str:
@@ -606,7 +634,10 @@ def build_encode_command(
     cq: int = NVENC_CQ,
     crf: int = X264_CRF,
 ) -> List[str]:
-    vf = f"scale={int(out_w)}:{int(out_h)}:flags=lanczos,format=yuv420p"
+    vf = (
+        f"scale={int(out_w)}:{int(out_h)}:flags=lanczos:"
+        f"in_range=pc:out_range=tv,format=yuv420p"
+    )
     cmd = [
         str(ffmpeg),
         "-y",
@@ -625,8 +656,31 @@ def build_encode_command(
         "-an",
         "-pix_fmt",
         "yuv420p",
+        "-color_range",
+        "tv",
     ]
-    if encoder == ENCODER_NVENC:
+    enc = (encoder or "").strip().lower()
+    if enc == ENCODER_H264_NVENC:
+        h264_cq = NVENC_CQ_H264 if cq == NVENC_CQ else cq
+        cmd += [
+            "-c:v",
+            ENCODER_H264_NVENC,
+            "-preset",
+            "p5",
+            "-profile:v",
+            "high",
+            "-level",
+            "5.1",
+            "-rc",
+            "vbr",
+            "-cq",
+            str(int(h264_cq)),
+            "-b:v",
+            "0",
+            "-tag:v",
+            "avc1",
+        ]
+    elif enc == ENCODER_NVENC:
         cmd += [
             "-c:v",
             ENCODER_NVENC,
@@ -641,8 +695,32 @@ def build_encode_command(
             "-tag:v",
             "hvc1",
         ]
+    elif enc == ENCODER_X265:
+        cmd += [
+            "-c:v",
+            ENCODER_X265,
+            "-preset",
+            "medium",
+            "-crf",
+            str(int(crf)),
+            "-tag:v",
+            "hvc1",
+        ]
     else:
-        cmd += ["-c:v", ENCODER_X264, "-preset", "medium", "-crf", str(int(crf))]
+        cmd += [
+            "-c:v",
+            ENCODER_X264,
+            "-preset",
+            "medium",
+            "-profile:v",
+            "high",
+            "-level",
+            "5.1",
+            "-crf",
+            str(int(crf)),
+            "-tag:v",
+            "avc1",
+        ]
     cmd += ["-movflags", "+faststart"]
     cmd.append(str(dest))
     return cmd
@@ -697,8 +775,10 @@ def build_mux_command(
     if duration and duration > 0:
         cmd += ["-t", format_seconds(duration)]
     enc = (encoder or "").strip().lower()
-    if enc in {ENCODER_NVENC, "hevc", "libx265"}:
+    if is_hevc_encoder(enc):
         cmd += ["-tag:v", "hvc1"]
+    else:
+        cmd += ["-tag:v", "avc1"]
     cmd += ["-movflags", "+faststart"]
     cmd.append(str(dest))
     return cmd
@@ -1461,7 +1541,12 @@ def _cli(argv: Optional[Sequence[str]] = None) -> int:
     p.add_argument("--target", default=DEFAULT_TARGET, choices=list(TARGET_PRESETS))
     p.add_argument("--model", default=DEFAULT_MODEL, choices=list(MODEL_CHOICES))
     p.add_argument("--denoise", type=float, default=DEFAULT_DENOISE)
-    p.add_argument("--encoder", default=DEFAULT_ENCODER, choices=list(ENCODER_CHOICES))
+    p.add_argument(
+        "--encoder",
+        default=DEFAULT_ENCODER,
+        type=normalize_encoder_choice,
+        help="h264（默认，兼容最好）或 hevc（体积更小）",
+    )
     p.add_argument("--segment-seconds", type=float, default=DEFAULT_SEGMENT_SECONDS)
     p.add_argument("--install", action="store_true", help="仅安装放大引擎")
     args = p.parse_args(list(argv) if argv is not None else None)

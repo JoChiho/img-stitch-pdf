@@ -67,6 +67,22 @@ def test_ui_tab_and_window_config_roundtrip(cfg):
     assert main.get_include_subfolders_config() is False
 
 
+def test_video_upscale_encoder_config_default_and_aliases(cfg):
+    assert main.get_video_upscale_encoder_config() == "h264"
+    assert main.set_video_upscale_encoder_config("hevc") == "hevc"
+    assert main.get_video_upscale_encoder_config() == "hevc"
+    # old stored values / concrete encoder names are normalized
+    assert main.set_video_upscale_encoder_config("hevc_nvenc") == "hevc"
+    assert main.set_video_upscale_encoder_config("libx264") == "h264"
+    assert main.set_video_upscale_encoder_config("auto") == "h264"
+    assert main.set_video_upscale_encoder_config("nope") == "h264"
+    assert main.get_video_upscale_encoder_config() == "h264"
+    labels = dict(main.VideoUpscalePanel.ENCODER_LABELS)
+    assert labels["h264"] == "H.264（兼容最好，Drive/手机可在线播）"
+    assert labels["hevc"] == "H.265/HEVC（体积更小）"
+    assert list(labels) == ["h264", "hevc"]
+
+
 def test_ui_theme_and_font_config(cfg):
     assert main.get_ui_theme_config() == "light"
     assert main.set_ui_theme_config("dark") == "dark"
