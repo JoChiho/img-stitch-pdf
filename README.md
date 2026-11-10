@@ -7,22 +7,22 @@
 ## 功能
 
 - 多选添加图片；**添加 PDF…** 多选 PDF；列表展示（标注 `[图]` / `[PDF]`），可调顺序
-- **分区界面**：添加 / 排序 / 视图 / 文件列表 / 设定 / 翻译 / 导出 分组；浅色强调色条与 clam 主题，便于扫视；默认窗口约 1040×720
+- **标签页界面**：顶部 5 个标签页 ——「图片转 PDF」（添加 / 列表或缩略图 / 排序 / 导出）、「OCR 翻译」、「视频下载」（含 Cookies 管理）、「图集下载」、「视频放大」；右上角「⚙ 设定」只放全局设置（默认导出文件夹、Cookies 文件夹、浅色/深色主题、字号、桌面快捷方式）。统一 clam 主题 + Microsoft YaHei UI 字体，主要操作按钮高亮，底部状态栏显示当前状态和后台任务。各标签页的任务在切换标签后继续运行（标签名后出现 ●），关闭窗口时若仍有任务会先确认。记住上次的标签页和窗口大小（`config.json` 的 `ui_last_tab` / `ui_geometry` / `ui_zoomed`）
 - **视图切换**：「列表」与「缩略图」；缩略图网格显示序号与文件名，支持多选后移除 / 移到第…位；缩略图懒加载并缓存
 - **添加文件夹…**：收集常见图片（jpg/jpeg/png/webp/bmp/tif/tiff；默认跳过 gif）以及 **`.pdf`**，按相对路径**自然排序**；勾选 **「包含子文件夹」**（默认开，写入 `config.json` 的 `include_subfolders`）则递归子目录，取消则仅顶层
 - **拖放添加（Windows）**：将图片、PDF 或文件夹拖到「文件列表」即可加入；文件夹是否递归子目录跟随「包含子文件夹」勾选
 - 上移 / 下移调整顺序；或选中后在输入框填目标位置点「移到第…位」（支持多选）；双击列表项也可设序号。可移除、清空
 - **生成 PDF…**：列表顺序 = 页序；仅图片走 `img2pdf`；仅 PDF / 混合用 `pypdf` 合并页（图片先转临时 PDF 再合并）
-- **默认导出目录**：全局设置（`%APPDATA%/img-stitch-pdf/config.json` 的 `output_dir`）；首次启动自动创建并使用 `文档/PDF导出`；工具栏「设定默认导出文件夹…」可更改；保存对话框以该目录为 `initialdir`；勾选「直接导出到默认文件夹」则免对话框直接保存
+- **默认导出目录**：全局设置（`%APPDATA%/img-stitch-pdf/config.json` 的 `output_dir`）；首次启动自动创建并使用 `文档/PDF导出`；「图片转 PDF」标签页右侧「更改…」或「⚙ 设定」可更改；保存对话框以该目录为 `initialdir`；勾选「直接导出到默认文件夹」则免对话框直接保存
 - 尽量保留原图像素：JPEG 经 `img2pdf` **原样嵌入**；PNG 等走无损路径；PDF 页不重新栅格化
 - 默认 PDF 文件名：来自文件夹时用**文件夹名**；否则同源目录名 / **首文件 stem** / `merge.pdf`
 - **创建桌面快捷方式**（Windows `.lnk`：`pythonw.exe` + `main.py`，工作目录=项目目录）
 - 导出在**后台线程**进行，界面可继续操作；状态栏显示进度（如 `3/98`）；导出中禁用「生成 PDF」按钮
 - **本地翻译后导出**：勾选或点「本地翻译后导出」→ 对列表中的图片做 **EN→ZH**（PaddleOCR（默认）/ EasyOCR 回退 + Ollama / Argos）。每张图：OCR 阅读顺序后把**全部英文拼成一段**，**只翻译一次**，在原图**下方追加**那一条中文译文条带（自动换行、CJK 字体）；写入 `translated_zh/*_zh`（**不覆盖原图**），再导出多页 PDF（跳过 PDF / GIF）。界面提供 **Ollama 模型下拉框**（`ollama list`），选择写入 `config.json` 的 `ollama_model`。
 - **OCR 文本导出 / 本地翻译 / 译文导入**：点「导出英文OCR文本」对列表图片做 OCR，生成带机器稳定键 `===PAGE NNN===` 的 UTF-8 `.txt`（含 `path:` 行）；可点「本地翻译OCR文本」（Ollama 按页）或外部译成中文后点「导入译文并生成图/PDF」，按页序号映射回列表，在原图下方追加中文译文条写入 `translated_zh/`，可选再导出 PDF。Ollama 本地翻译路径保持不变。
-- **下载视频（yt-dlp）**：「设定」区点「下载视频…」
-- **下载图集（gallery-dl）**：「设定」区点「下载图集…」，粘贴 E-Hentai / ExHentai 等图集链接；未登录多为预览 webp，可勾选边下边转 jpg；原图需导入对应网站 Cookies（与视频下载共用 `cookies/`）
-- **视频放大（Real-ESRGAN）**：「设定」区点「视频放大…」，用官方 ncnn-vulkan 引擎把视频放大到 1080p / 2K / 4K（默认 2K）；长视频按段处理，可断点续跑，保留音轨
+- **下载视频（yt-dlp）**：「视频下载」标签页
+- **下载图集（gallery-dl）**：「图集下载」标签页：粘贴 E-Hentai / ExHentai 等图集链接；未登录多为预览 webp，可勾选边下边转 jpg；原图需导入对应网站 Cookies（与视频下载共用 `cookies/`）
+- **视频放大（Real-ESRGAN）**：「视频放大」标签页（可把视频或文件夹直接拖进来）：用官方 ncnn-vulkan 引擎把视频放大到 1080p / 2K / 4K（默认 2K）；长视频按段处理，可断点续跑，保留音轨
 - 底部状态栏提示进度与结果
 
 ## 环境要求
@@ -101,7 +101,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\create_desktop_shortcut.ps
 
 1. 点「添加图片…」多选图片，或「添加 PDF…」多选 PDF，或「添加文件夹…」一次加载文件夹（含 PDF，自然排序；可用「包含子文件夹」控制是否递归）
 2. 用「上移 / 下移」或「移到第…位」调整页序，必要时「移除选中」「清空列表」；可在「列表 / 缩略图」之间切换查看
-3. （可选）点「设定默认导出文件夹…」更改全局导出目录；状态栏/标签显示当前路径
+3. （可选）在「图片转 PDF」标签页右侧点「更改…」（或「⚙ 设定」）更改全局导出目录；状态栏/标签显示当前路径
 4. 点「生成 PDF…」：保存对话框打开在默认导出目录，预填文件名（文件夹名 / 首文件名 / `merge.pdf`）；也可勾选「直接导出到默认文件夹」跳过对话框
 5. 等待状态栏进度（如 `正在导出 3/98…`）；完成后弹出提示（页数为实际 PDF 页数）
 6. 打开 PDF 即可按页阅读：图片各占一页，原 PDF 的页按列表顺序插入
@@ -150,7 +150,7 @@ python translate_local.py path\to\image.jpg
 
 ## 下载视频（yt-dlp）
 
-主窗口「设定」区点 **下载视频…** 打开窗口（与 PDF 功能互不影响，可同时使用）：
+切换到 **视频下载** 标签页（与 PDF 功能互不影响，可同时使用；切到别的标签页下载也会继续）：
 
 1. 打开时若剪贴板里是 http(s) 链接会自动填入；也可点 **粘贴**。可一次粘贴多个链接（每行一个），会按顺序逐个下载
 2. **保存到**：默认 `%USERPROFILE%\Downloads`；**选择文件夹…** 修改后写入 `config.json` 的 `video_download_dir`；**打开文件夹** 用资源管理器打开
@@ -187,7 +187,7 @@ yt-dlp -f bv*+ba/b -P <保存目录> --newline [--no-playlist] [--cookies <整�
 
 ## 下载图集（gallery-dl）
 
-主窗口「设定」区点 **下载图集…** 打开窗口（与 PDF / 视频下载互不影响）：
+切换到 **图集下载** 标签页（与 PDF / 视频下载互不影响）：
 
 1. 粘贴 E-Hentai / ExHentai 图集链接（可多行，按顺序排队）；打开时若剪贴板有链接会自动填入
 2. **保存到**：默认 %USERPROFILE%\Downloads（gallery-dl 会在其下建 exhentai/<GID 标题>/ 等子目录），写入 config.json 的 gallery_download_dir
@@ -205,7 +205,7 @@ gallery-dl -d "%USERPROFILE%\Downloads" [--cookies cookies\e-hentai.org.txt] "ht
 
 ## 视频放大（Real-ESRGAN）
 
-主窗口「设定」区点 **视频放大…** 打开窗口（与 PDF / 下载功能互不影响）：
+切换到 **视频放大** 标签页（与 PDF / 下载功能互不影响；可把视频文件或文件夹拖到这个标签页）：
 
 1. **添加文件…** 或 **添加文件夹…** 把要放大的视频加入队列（可多选，按顺序处理）
 2. **目标分辨率**：默认 **2K（1440p）**，也可选 1080p / 4K。例如 720p 会放大到 2560×1440
@@ -271,7 +271,7 @@ gallery-dl -d "%USERPROFILE%\Downloads" [--cookies cookies\e-hentai.org.txt] "ht
 其中 `ollama_model` 由 GUI 模型下拉框写入；未配置时若本机已安装则默认优先 `qwen2.5:14b`。
 `include_subfolders`（布尔，默认 `true`）控制「添加文件夹…」是否递归子目录，与界面勾选「包含子文件夹」同步。
 `ocr_downscale`（布尔，默认 `false`）与 `ocr_downscale_max_long_side`（整数，默认 `1600`）：GUI「OCR降采样」勾选写入；开启后 OCR 文本导出与本地翻译在调用 Paddle/EasyOCR 前将图片最长边缩小到该值（检测框坐标会映射回原图尺寸）。
-`video_download_dir` / `video_no_playlist` / `video_cookies_browser`：「下载视频」窗口的保存目录（默认 `%USERPROFILE%\Downloads`）、是否 `--no-playlist`（默认 `true`）、`--cookies-from-browser` 浏览器（`无` / `chrome` / `edge` / `firefox`）。
+`video_download_dir` / `video_no_playlist` / `video_cookies_browser`：「视频下载」标签页的保存目录（默认 `%USERPROFILE%\Downloads`）、是否 `--no-playlist`（默认 `true`）、`--cookies-from-browser` 浏览器（`无` / `chrome` / `edge` / `firefox`）。
 Cookies 文件不写入配置：按网站保存在 `<程序目录>\cookies\<网站>.txt`（`video_cookies_browser` 仅在链接网站没有已存文件时使用）。
 
 首次启动若尚未配置导出目录，会自动创建 `文档/PDF导出`（或 `~/Documents/PDF导出`）并写入该文件。

@@ -9,7 +9,7 @@
 可选：本地 EN→ZH 图片翻译（EasyOCR + Ollama / Argos），将中文绘制到
 原图目录下新建子文件夹 ``translated_zh/``（不与原图同级混放，便于清理），再走同一套多页 PDF 导出。
 
-另附「下载视频」窗口：粘贴链接 → yt-dlp 下载（逻辑见 `video_dl.py`）；「下载图集」窗口：gallery-dl 下载 E-Hentai/ExHentai 等（逻辑见 `gallery_fetch.py`）；「视频放大」窗口：Real-ESRGAN 分段放大长视频（逻辑见 `video_upscale.py`）。
+界面为标签页：图片转 PDF · OCR 翻译 · 视频下载（yt-dlp，`video_dl.py`）· 图集下载（gallery-dl，`gallery_fetch.py`）· 视频放大（Real-ESRGAN，`video_upscale.py`）。
 """
 
 from __future__ import annotations
@@ -1055,6 +1055,157 @@ def set_video_no_playlist_config(value: bool) -> bool:
     return flag
 
 
+# ---------------------------------------------------------------- UI preferences (tabs / window / theme)
+
+UI_TAB_KEYS: Tuple[str, ...] = ("pdf", "ocr", "video", "gallery", "upscale")
+UI_TAB_TITLES: Dict[str, str] = {
+    "pdf": "图片转 PDF",
+    "ocr": "OCR 翻译",
+    "video": "视频下载",
+    "gallery": "图集下载",
+    "upscale": "视频放大",
+}
+UI_THEMES: Dict[str, Dict[str, str]] = {
+    "light": {
+        "BG": "#f3f5f9",
+        "CARD": "#ffffff",
+        "TEXT": "#1f2933",
+        "MUTED": "#5f6b7a",
+        "BORDER": "#d9e0ea",
+        "HEADER_BG": "#eaf1fd",
+        "ACCENT": "#3b73d1",
+        "ACCENT_HOVER": "#2f5fb0",
+        "ACCENT_TEXT": "#ffffff",
+        "EXPORT_BG": "#e7f5ee",
+        "EXPORT_ACCENT": "#2f8a65",
+        "HINT_BG": "#eef2f7",
+        "FIELD": "#ffffff",
+        "SELECT": "#3b73d1",
+        "TOPBAR": "#ffffff",
+        "THUMB_BG": "#eef2f7",
+        "THUMB_CELL": "#e4e9f0",
+        "THUMB_IMG": "#f5f7fa",
+        "DISABLED": "#a9b4c2",
+    },
+    "dark": {
+        "BG": "#1e2127",
+        "CARD": "#272b33",
+        "TEXT": "#e3e7ee",
+        "MUTED": "#9aa5b4",
+        "BORDER": "#3a404b",
+        "HEADER_BG": "#2e3542",
+        "ACCENT": "#5b8def",
+        "ACCENT_HOVER": "#7aa3f5",
+        "ACCENT_TEXT": "#ffffff",
+        "EXPORT_BG": "#25372f",
+        "EXPORT_ACCENT": "#5cc499",
+        "HINT_BG": "#252a32",
+        "FIELD": "#1b1e24",
+        "SELECT": "#5b8def",
+        "TOPBAR": "#23272e",
+        "THUMB_BG": "#1b1e24",
+        "THUMB_CELL": "#323844",
+        "THUMB_IMG": "#272b33",
+        "DISABLED": "#5d6673",
+    },
+}
+UI_FONT_SIZES: Dict[str, int] = {"normal": 10, "large": 11}
+_GEOMETRY_RE = re.compile(r"^(\d+)x(\d+)(?:([+-]-?\d+)([+-]-?\d+))?$")
+
+
+def get_ui_theme_config() -> str:
+    v = load_config().get("ui_theme")
+    return v if isinstance(v, str) and v in UI_THEMES else "light"
+
+
+def set_ui_theme_config(value: str) -> str:
+    v = value if value in UI_THEMES else "light"
+    data = load_config()
+    data["ui_theme"] = v
+    save_config(data)
+    return v
+
+
+def get_ui_font_size_config() -> str:
+    v = load_config().get("ui_font_size")
+    return v if isinstance(v, str) and v in UI_FONT_SIZES else "normal"
+
+
+def set_ui_font_size_config(value: str) -> str:
+    v = value if value in UI_FONT_SIZES else "normal"
+    data = load_config()
+    data["ui_font_size"] = v
+    save_config(data)
+    return v
+
+
+def get_ui_last_tab_config() -> str:
+    v = load_config().get("ui_last_tab")
+    return v if isinstance(v, str) and v in UI_TAB_KEYS else UI_TAB_KEYS[0]
+
+
+def set_ui_last_tab_config(key: str) -> str:
+    v = key if key in UI_TAB_KEYS else UI_TAB_KEYS[0]
+    data = load_config()
+    if data.get("ui_last_tab") != v:
+        data["ui_last_tab"] = v
+        save_config(data)
+    return v
+
+
+def parse_geometry(value) -> Optional[Tuple[int, int, Optional[int], Optional[int]]]:
+    """Parse a Tk geometry string ``WxH[+X+Y]`` → (w, h, x, y); None if invalid."""
+    if not isinstance(value, str):
+        return None
+    m = _GEOMETRY_RE.match(value.strip())
+    if not m:
+        return None
+    w, h = int(m.group(1)), int(m.group(2))
+    if w <= 0 or h <= 0:
+        return None
+    x = int(m.group(3).replace("+-", "-")) if m.group(3) else None
+    y = int(m.group(4).replace("+-", "-")) if m.group(4) else None
+    return w, h, x, y
+
+
+def clamp_geometry(
+    value, screen_w: int, screen_h: int, min_w: int = 960, min_h: int = 640
+) -> Optional[str]:
+    """Keep a saved window geometry usable on the current screen.
+
+    Size is clamped to [min, screen]; the window is moved back on-screen when the
+    saved position would leave less than ~100px of the title bar visible.
+    """
+    g = parse_geometry(value)
+    if g is None:
+        return None
+    w, h, x, y = g
+    w = max(min(w, screen_w), min(min_w, screen_w))
+    h = max(min(h, screen_h), min(min_h, screen_h))
+    if x is None or y is None:
+        return f"{w}x{h}"
+    if x > screen_w - 100 or x + w < 100:
+        x = max(0, (screen_w - w) // 2)
+    if y < 0 or y > screen_h - 60:
+        y = max(0, (screen_h - h) // 2)
+    return f"{w}x{h}+{x}+{y}"
+
+
+def get_ui_window_config() -> Tuple[Optional[str], bool]:
+    data = load_config()
+    geom = data.get("ui_geometry")
+    geom = geom if parse_geometry(geom) is not None else None
+    return geom, bool(data.get("ui_zoomed", False))
+
+
+def set_ui_window_config(geometry: Optional[str], zoomed: bool = False) -> None:
+    data = load_config()
+    if geometry is not None and parse_geometry(geometry) is not None:
+        data["ui_geometry"] = geometry
+    data["ui_zoomed"] = bool(zoomed)
+    save_config(data)
+
+
 def open_folder_in_explorer(path: Path) -> None:
     """Open *path* in the OS file browser (Explorer / Finder / xdg-open)."""
     p = Path(path)
@@ -1066,40 +1217,281 @@ def open_folder_in_explorer(path: Path) -> None:
         subprocess.Popen(["xdg-open", str(p)])
 
 
-class VideoDownloadDialog(tk.Toplevel if tk is not None else object):  # type: ignore[misc]
-    """「下载视频」窗口：粘贴链接 → yt-dlp 顺序下载。
+
+# ---------------------------------------------------------------- tab panels (shared base)
+
+
+class ToolPanel(ttk.Frame if ttk is not None else object):  # type: ignore[misc]
+    """Base for the tool tabs (视频下载 / 图集下载 / 视频放大).
+
+    Each panel is a plain ``ttk.Frame`` embedded in the main window's notebook.
+    Worker threads only put tuples on ``self._events``; the Tk main thread drains
+    them every ``POLL_MS`` via ``after()``. Polling is tied to the panel (not to
+    tab visibility), so jobs keep running and reporting while another tab is shown.
+    """
+
+    POLL_MS = 100
+    TAB_TITLE = ""
+    LOG_MAX_LINES = 2000
+
+    def __init__(self, master, app: "App") -> None:
+        super().__init__(master, style="TFrame")
+        self.app = app
+        self._events: "queue.Queue[tuple]" = queue.Queue()
+        self._poll_job: Optional[str] = None
+        self._busy = False
+        self._shown_once = False
+        self._runner = None
+        self.progress_var = tk.DoubleVar(value=0.0)
+        self.progress_text_var = tk.StringVar(value="")
+        self.log_text: Optional[tk.Text] = None
+
+    # ------------------------------------------------------------ lifecycle
+    def _start_polling(self) -> None:
+        self._poll_job = self.after(self.POLL_MS, self._poll_events)
+
+    def on_shown(self) -> None:
+        """Called by the app whenever this tab becomes visible."""
+        if not self._shown_once:
+            self._shown_once = True
+            try:
+                self._on_first_shown()
+            except Exception:
+                traceback.print_exc()
+
+    def _on_first_shown(self) -> None:
+        pass
+
+    def is_busy(self) -> bool:
+        return bool(self._busy)
+
+    def job_summary(self) -> str:
+        """Short text for the status bar while a job is running ('' when idle)."""
+        if not self._busy:
+            return ""
+        txt = (self.progress_text_var.get() or "运行中").strip()
+        if len(txt) > 48:
+            txt = txt[:47] + "…"
+        return f"{self.TAB_TITLE}：{txt}"
+
+    def _cancel_jobs(self) -> None:
+        """Subclasses: request cancellation of every running job (never blocks Tk)."""
+
+    def shutdown(self) -> None:
+        """App is closing: cancel running jobs and stop polling."""
+        if self._busy:
+            try:
+                self._cancel_jobs()
+            except Exception:
+                traceback.print_exc()
+        if self._poll_job is not None:
+            try:
+                self.after_cancel(self._poll_job)
+            except tk.TclError:
+                pass
+            self._poll_job = None
+
+    # ------------------------------------------------------------ helpers
+    def _make_log(self, parent) -> tk.Text:
+        log_fr = ttk.Frame(parent, style="Card.TFrame")
+        log_fr.pack(fill=tk.BOTH, expand=True, pady=(6, 6))
+        self.log_text = tk.Text(log_fr, height=8, wrap=tk.WORD, state=tk.DISABLED)
+        self.app.style_text_widget(self.log_text, log=True)
+        log_scroll = ttk.Scrollbar(log_fr, orient=tk.VERTICAL, command=self.log_text.yview)
+        self.log_text.configure(yscrollcommand=log_scroll.set)
+        self.log_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        log_scroll.pack(side=tk.LEFT, fill=tk.Y)
+        return self.log_text
+
+    def _make_progress(self, parent) -> None:
+        prow = ttk.Frame(parent, style="Card.TFrame")
+        prow.pack(fill=tk.X)
+        ttk.Progressbar(
+            prow, variable=self.progress_var, maximum=100.0, mode="determinate",
+            style="Accent.Horizontal.TProgressbar",
+        ).pack(side=tk.LEFT, fill=tk.X, expand=True)
+        ttk.Label(prow, textvariable=self.progress_text_var, style="Card.TLabel", width=46).pack(
+            side=tk.LEFT, padx=(10, 0)
+        )
+
+    def _log(self, msg: str) -> None:
+        if self.log_text is None:
+            return
+        self.log_text.configure(state=tk.NORMAL)
+        self.log_text.insert(tk.END, msg + "\n")
+        # keep the widget light on long jobs
+        lines = int(self.log_text.index("end-1c").split(".")[0])
+        if lines > self.LOG_MAX_LINES:
+            self.log_text.delete("1.0", f"{lines - self.LOG_MAX_LINES}.0")
+        self.log_text.see(tk.END)
+        self.log_text.configure(state=tk.DISABLED)
+
+    def _emit(self, event: tuple) -> None:
+        """Thread-safe: worker threads only enqueue."""
+        self._events.put(event)
+
+    def _read_clipboard(self) -> str:
+        try:
+            return self.clipboard_get()
+        except tk.TclError:
+            return ""
+
+    def _poll_events(self) -> None:
+        try:
+            for _ in range(500):
+                ev = self._events.get_nowait()
+                try:
+                    self._handle_event(ev)
+                except Exception:
+                    traceback.print_exc()
+        except queue.Empty:
+            pass
+        try:
+            self._poll_job = self.after(self.POLL_MS, self._poll_events)
+        except tk.TclError:
+            self._poll_job = None
+
+    def _handle_event(self, ev: tuple) -> None:  # pragma: no cover - overridden
+        if ev and ev[0] == "log":
+            self._log(str(ev[1]))
+
+
+class CookiesStoreFrame(ttk.Frame if ttk is not None else object):  # type: ignore[misc]
+    """Cookies 文件列表（按网站保存在工具 cookies 文件夹）：导入 / 删除 / 打开文件夹。
+
+    视频下载与图集下载两个标签页共用同一个文件夹；任何一处改动后经
+    ``app.refresh_cookies_views()`` 同步刷新所有实例。
+    """
+
+    def __init__(self, master, app: "App", *, log: Callable[[str], None], hint=None, height: int = 3) -> None:
+        super().__init__(master, style="Card.TFrame")
+        import video_dl
+
+        self._vd = video_dl
+        self.app = app
+        self._log = log
+        self._hint_fn = hint
+        self.hint_var = tk.StringVar(value="")
+        row = ttk.Frame(self, style="Card.TFrame")
+        row.pack(fill=tk.X)
+        tree = ttk.Treeview(
+            row, columns=("site", "mtime", "count"), show="headings", height=height, selectmode="browse"
+        )
+        tree.heading("site", text="网站")
+        tree.heading("mtime", text="更新时间")
+        tree.heading("count", text="Cookie 条数")
+        tree.column("site", width=200, anchor=tk.W)
+        tree.column("mtime", width=150, anchor=tk.W)
+        tree.column("count", width=90, anchor=tk.E)
+        tree.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 6))
+        self.tree = tree
+        btns = ttk.Frame(row, style="Card.TFrame")
+        btns.pack(side=tk.LEFT, anchor=tk.N)
+        ttk.Button(btns, text="导入…", command=self.import_file).pack(fill=tk.X, pady=(0, 4))
+        ttk.Button(btns, text="删除所选", command=self.delete_selected).pack(fill=tk.X, pady=(0, 4))
+        ttk.Button(btns, text="打开文件夹", command=self.open_folder).pack(fill=tk.X)
+        self._hint_lbl = ttk.Label(
+            self, textvariable=self.hint_var, style="Muted.TLabel", wraplength=780, justify=tk.LEFT
+        )
+        self._hint_lbl.pack(fill=tk.X, pady=(4, 0))
+        self.bind("<Configure>", self._on_configure, add="+")
+        app.register_cookies_view(self)
+        self.refresh()
+
+    def _on_configure(self, event) -> None:
+        try:
+            self._hint_lbl.configure(wraplength=max(300, int(event.width) - 10))
+        except tk.TclError:
+            pass
+
+    def refresh(self) -> None:
+        vd = self._vd
+        try:
+            items = vd.list_stored_cookies()
+        except Exception as e:  # never break the tab
+            items = []
+            self._log(f"读取 Cookies 文件夹失败：{e}")
+        try:
+            self.tree.delete(*self.tree.get_children())
+            for it in items:
+                ts = time.strftime("%Y-%m-%d %H:%M", time.localtime(it.mtime))
+                self.tree.insert("", tk.END, iid=it.site, values=(it.site, ts, it.count))
+        except tk.TclError:
+            return
+        if self._hint_fn is not None:
+            try:
+                self.hint_var.set(self._hint_fn(items))
+            except Exception:
+                traceback.print_exc()
+
+    def import_file(self) -> None:
+        init = self._vd.default_download_dir()
+        chosen = filedialog.askopenfilename(
+            title="导入 Cookies 文件（Netscape 格式 cookies.txt）",
+            initialdir=str(init) if init.is_dir() else str(Path.home()),
+            filetypes=[("Cookies 文件", "*.txt"), ("所有文件", "*.*")],
+            parent=self,
+        )
+        if not chosen:
+            return
+        try:
+            res = import_video_cookies_file(chosen)
+        except self._vd.CookiesFileError as e:
+            messagebox.showerror("Cookies 文件无效", str(e), parent=self)
+            self._log(str(e))
+            return
+        self.app.refresh_cookies_views()
+        if res.moved:
+            verb = "已更新" if res.replaced else "已导入"
+            self._log(f"{verb} {res.site} 的 Cookies 文件：{res.stored.name}（{res.kept} 条，已移入工具文件夹）")
+        else:
+            self._log(f"{res.site} 的 Cookies 文件已在工具文件夹中，未改动。")
+        if res.warning:
+            self._log(res.warning)
+
+    def delete_selected(self) -> None:
+        sel = self.tree.selection()
+        if not sel:
+            messagebox.showinfo("删除 Cookies", "请先在列表里选择一个网站。", parent=self)
+            return
+        site = sel[0]
+        if not messagebox.askyesno("删除 Cookies", f"删除 {site} 的 Cookies 文件？", parent=self):
+            return
+        if delete_video_cookies(site):
+            self._log(f"已删除 {site} 的 Cookies 文件。")
+        else:
+            self._log(f"删除 {site} 的 Cookies 文件失败（可能已不存在或被占用）。")
+        self.app.refresh_cookies_views()
+
+    def open_folder(self) -> None:
+        d = self._vd.tool_cookies_dir()
+        try:
+            d.mkdir(parents=True, exist_ok=True)
+            open_folder_in_explorer(d)
+        except Exception as e:
+            messagebox.showerror("打开失败", str(e), parent=self)
+
+
+class VideoDownloadPanel(ToolPanel):
+    """「视频下载」标签页：粘贴链接 → yt-dlp 顺序下载；含 Cookies 管理。
 
     后台线程只往 ``self._events`` 放元组；Tk 只在主线程经 ``after()`` 轮询处理
     （Tk 不可重入，worker 里碰 Tk 会导致闪退）。
     """
 
-    POLL_MS = 100
+    TAB_TITLE = "视频下载"
 
-    def __init__(self, app: "App") -> None:
-        super().__init__(app)
+    def __init__(self, master, app: "App") -> None:
+        super().__init__(master, app)
         import video_dl
 
         self._vd = video_dl
-        self.app = app
-        self.title("下载视频（yt-dlp）")
-        self.geometry("820x600")
-        self.minsize(640, 460)
-        self.transient(app)
-        try:
-            self.configure(background=app.UI_BG)
-        except tk.TclError:
-            pass
-
-        self._events: "queue.Queue[tuple]" = queue.Queue()
-        self._runner = None
-        self._busy = False  # download / pip in progress
         self._pip_cancel = threading.Event()
         self._ytdlp_base: Optional[List[str]] = None
         self._ffmpeg: Optional[str] = None
         self._deno: Optional[str] = None
         self._ffmpeg_warned = False
         self._asked_install = False
-        self._poll_job: Optional[str] = None
         self._last_file: Optional[str] = None
 
         self.out_dir_var = tk.StringVar(value=str(get_video_download_dir_config()))
@@ -1109,37 +1501,36 @@ class VideoDownloadDialog(tk.Toplevel if tk is not None else object):  # type: i
             self._cookies_migrate_msgs = migrate_video_cookies_store()
         except Exception as e:  # never block the dialog
             self._cookies_migrate_msgs = [f"迁移 Cookies 文件失败：{e}"]
-        self.cookies_hint_var = tk.StringVar(value="")
         self._cookies_combo = None
-        self._cookies_tree = None
+        self._cookies: Optional[CookiesStoreFrame] = None
         self.tool_var = tk.StringVar(value="正在检测 yt-dlp / ffmpeg…")
-        self.progress_var = tk.DoubleVar(value=0.0)
-        self.progress_text_var = tk.StringVar(value="")
 
         self._build()
-        self._refresh_cookies_list()
         for m in self._cookies_migrate_msgs:
             self._log(m)
-        self._prefill_from_clipboard()
-        self.protocol("WM_DELETE_WINDOW", self._on_close)
-        self._poll_job = self.after(self.POLL_MS, self._poll_events)
+        self._start_polling()
         self._probe_tools_async()
+
+    def _on_first_shown(self) -> None:
+        if not self.url_text.get("1.0", "end-1c").strip():
+            self._prefill_from_clipboard()
 
     # ------------------------------------------------------------ UI
     def _build(self) -> None:
         app = self.app
-        pad = {"padx": 8, "pady": 4}
+        pad = {"padx": 10, "pady": (8, 0)}
         root = ttk.Frame(self)
-        root.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
+        root.pack(fill=tk.BOTH, expand=True, padx=6, pady=(2, 8))
 
         url_outer, url_fr = app._make_section(root, "视频链接（每行一个，按顺序下载）")
         url_outer.pack(fill=tk.X, **pad)
         txt_fr = ttk.Frame(url_fr, style="Card.TFrame")
         txt_fr.pack(fill=tk.X)
-        self.url_text = tk.Text(txt_fr, height=5, wrap=tk.NONE, undo=True)
+        self.url_text = tk.Text(txt_fr, height=3, wrap=tk.NONE, undo=True)
+        app.style_text_widget(self.url_text)
         self.url_text.pack(side=tk.LEFT, fill=tk.X, expand=True)
         url_btns = ttk.Frame(txt_fr, style="Card.TFrame")
-        url_btns.pack(side=tk.LEFT, fill=tk.Y, padx=(6, 0))
+        url_btns.pack(side=tk.LEFT, fill=tk.Y, padx=(8, 0))
         ttk.Button(url_btns, text="粘贴", command=self._paste).pack(fill=tk.X, pady=(0, 4))
         ttk.Button(url_btns, text="清空", command=self._clear_urls).pack(fill=tk.X)
 
@@ -1154,14 +1545,14 @@ class VideoDownloadDialog(tk.Toplevel if tk is not None else object):  # type: i
         ttk.Button(row1, text="选择文件夹…", command=self._choose_dir).pack(side=tk.LEFT, padx=2)
         ttk.Button(row1, text="打开文件夹", command=self._open_dir).pack(side=tk.LEFT, padx=2)
         row2 = ttk.Frame(opt_fr, style="Card.TFrame")
-        row2.pack(fill=tk.X, pady=(4, 0))
+        row2.pack(fill=tk.X, pady=(6, 0))
         ttk.Checkbutton(
             row2,
             text="只下载单个视频（--no-playlist）",
             variable=self.no_playlist_var,
             command=lambda: set_video_no_playlist_config(bool(self.no_playlist_var.get())),
         ).pack(side=tk.LEFT)
-        ttk.Label(row2, text="浏览器 Cookies：", style="Card.TLabel").pack(
+        ttk.Label(row2, text="没有 Cookies 文件时读取浏览器：", style="Card.TLabel").pack(
             side=tk.LEFT, padx=(16, 0)
         )
         combo = ttk.Combobox(
@@ -1177,43 +1568,8 @@ class VideoDownloadDialog(tk.Toplevel if tk is not None else object):  # type: i
             "<<ComboboxSelected>>",
             lambda e: set_video_cookies_browser_config(self.cookies_var.get()),
         )
-        rowc = ttk.Frame(opt_fr, style="Card.TFrame")
-        rowc.pack(fill=tk.X, pady=(4, 0))
-        ttk.Label(rowc, text="Cookies 文件：", style="Card.TLabel").pack(side=tk.LEFT, anchor=tk.N)
-        tree = ttk.Treeview(
-            rowc, columns=("site", "mtime", "count"), show="headings", height=3, selectmode="browse"
-        )
-        tree.heading("site", text="网站")
-        tree.heading("mtime", text="更新时间")
-        tree.heading("count", text="Cookie 条数")
-        tree.column("site", width=180, anchor=tk.W)
-        tree.column("mtime", width=150, anchor=tk.W)
-        tree.column("count", width=90, anchor=tk.E)
-        tree.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 4))
-        self._cookies_tree = tree
-        cbtns = ttk.Frame(rowc, style="Card.TFrame")
-        cbtns.pack(side=tk.LEFT, anchor=tk.N)
-        ttk.Button(cbtns, text="导入…", command=self._choose_cookies_file).pack(fill=tk.X, pady=(0, 4))
-        ttk.Button(cbtns, text="删除所选", command=self._delete_selected_cookies).pack(fill=tk.X)
-        rowg = ttk.Frame(opt_fr, style="Card.TFrame")
-        rowg.pack(fill=tk.X, pady=(4, 0))
-        ttk.Label(rowg, text="获取 Cookies：", style="Card.TLabel").pack(side=tk.LEFT)
-        self.grab_site_var = tk.StringVar(value="YouTube")
-        ttk.Combobox(
-            rowg, textvariable=self.grab_site_var, values=("YouTube", "X", "其他 URL"), state="readonly", width=9
-        ).pack(side=tk.LEFT, padx=(0, 4))
-        self.grab_url_var = tk.StringVar(value="")
-        ttk.Entry(rowg, textvariable=self.grab_url_var, width=26).pack(side=tk.LEFT, padx=(0, 4))
-        ttk.Button(rowg, text="打开 Edge 登录…", command=self._grab_login).pack(side=tk.LEFT, padx=2)
-        ttk.Button(rowg, text="导出 Cookies", command=self._grab_export).pack(side=tk.LEFT, padx=2)
-        ttk.Button(rowg, text="直接刷新", command=self._grab_refresh).pack(side=tk.LEFT, padx=2)
-        rowh = ttk.Frame(opt_fr, style="Card.TFrame")
-        rowh.pack(fill=tk.X, pady=(2, 0))
-        ttk.Label(
-            rowh, textvariable=self.cookies_hint_var, style="Muted.TLabel", wraplength=760, justify=tk.LEFT
-        ).pack(side=tk.LEFT, fill=tk.X, expand=True)
         row3 = ttk.Frame(opt_fr, style="Card.TFrame")
-        row3.pack(fill=tk.X, pady=(4, 0))
+        row3.pack(fill=tk.X, pady=(6, 0))
         ttk.Label(row3, textvariable=self.tool_var, style="Muted.TLabel").pack(
             side=tk.LEFT, fill=tk.X, expand=True
         )
@@ -1225,50 +1581,41 @@ class VideoDownloadDialog(tk.Toplevel if tk is not None else object):  # type: i
         )
         self._update_btn.pack(side=tk.RIGHT, padx=2)
 
+        ck_outer, ck_fr, self._cookies_title_var, self._set_cookies_expanded = app._make_collapsible_section(
+            root, "Cookies 管理（登录后才能下载的视频）", expanded=False
+        )
+        ck_outer.pack(fill=tk.X, **pad)
+        rowg = ttk.Frame(ck_fr, style="Card.TFrame")
+        rowg.pack(fill=tk.X, pady=(0, 6))
+        ttk.Label(rowg, text="获取 Cookies：", style="Card.TLabel").pack(side=tk.LEFT)
+        self.grab_site_var = tk.StringVar(value="YouTube")
+        ttk.Combobox(
+            rowg, textvariable=self.grab_site_var, values=("YouTube", "X", "其他 URL"), state="readonly", width=9
+        ).pack(side=tk.LEFT, padx=(0, 4))
+        self.grab_url_var = tk.StringVar(value="")
+        ttk.Entry(rowg, textvariable=self.grab_url_var, width=26).pack(side=tk.LEFT, padx=(0, 4))
+        ttk.Button(rowg, text="打开 Edge 登录…", command=self._grab_login).pack(side=tk.LEFT, padx=2)
+        ttk.Button(rowg, text="导出 Cookies", command=self._grab_export).pack(side=tk.LEFT, padx=2)
+        ttk.Button(rowg, text="直接刷新", command=self._grab_refresh).pack(side=tk.LEFT, padx=2)
+        self._cookies = CookiesStoreFrame(ck_fr, app, log=self._log, hint=self._cookies_hint, height=3)
+        self._cookies.pack(fill=tk.X)
+
         run_outer, run_fr = app._make_section(root, "下载", export=True)
         run_outer.pack(fill=tk.BOTH, expand=True, **pad)
-        prow = ttk.Frame(run_fr, style="Card.TFrame")
-        prow.pack(fill=tk.X)
-        ttk.Progressbar(
-            prow, variable=self.progress_var, maximum=100.0, mode="determinate"
-        ).pack(side=tk.LEFT, fill=tk.X, expand=True)
-        ttk.Label(prow, textvariable=self.progress_text_var, style="Card.TLabel", width=46).pack(
-            side=tk.LEFT, padx=(8, 0)
-        )
-        log_fr = ttk.Frame(run_fr, style="Card.TFrame")
-        log_fr.pack(fill=tk.BOTH, expand=True, pady=(6, 4))
-        self.log_text = tk.Text(log_fr, height=10, wrap=tk.WORD, state=tk.DISABLED)
-        log_scroll = ttk.Scrollbar(log_fr, orient=tk.VERTICAL, command=self.log_text.yview)
-        self.log_text.configure(yscrollcommand=log_scroll.set)
-        self.log_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        log_scroll.pack(side=tk.LEFT, fill=tk.Y)
         brow = ttk.Frame(run_fr, style="Card.TFrame")
-        brow.pack(fill=tk.X)
+        brow.pack(fill=tk.X, pady=(0, 6))
         self._download_btn = ttk.Button(
-            brow, text="下载", command=self._start_download
+            brow, text="开始下载", command=self._start_download, style="Primary.TButton"
         )
-        self._download_btn.pack(side=tk.LEFT, padx=(0, 4))
+        self._download_btn.pack(side=tk.LEFT, padx=(0, 6))
         self._cancel_btn = ttk.Button(
             brow, text="取消", command=self._cancel, state=tk.DISABLED
         )
         self._cancel_btn.pack(side=tk.LEFT, padx=4)
-        ttk.Button(brow, text="关闭", command=self._on_close).pack(side=tk.RIGHT)
+        self._make_progress(run_fr)
+        self._make_log(run_fr)
 
     # ------------------------------------------------------------ helpers
-    def _log(self, msg: str) -> None:
-        self.log_text.configure(state=tk.NORMAL)
-        self.log_text.insert(tk.END, msg + "\n")
-        # keep the widget light on long downloads
-        lines = int(self.log_text.index("end-1c").split(".")[0])
-        if lines > 2000:
-            self.log_text.delete("1.0", f"{lines - 2000}.0")
-        self.log_text.see(tk.END)
-        self.log_text.configure(state=tk.DISABLED)
-
-    def _emit(self, event: tuple) -> None:
-        """Thread-safe: worker threads only enqueue."""
-        self._events.put(event)
-
     def _set_busy(self, busy: bool) -> None:
         self._busy = busy
         self._download_btn.configure(state=tk.DISABLED if busy else tk.NORMAL)
@@ -1276,12 +1623,6 @@ class VideoDownloadDialog(tk.Toplevel if tk is not None else object):  # type: i
         st = tk.DISABLED if busy else tk.NORMAL
         self._update_btn.configure(state=st)
         self._install_btn.configure(state=st)
-
-    def _read_clipboard(self) -> str:
-        try:
-            return self.clipboard_get()
-        except tk.TclError:
-            return ""
 
     def _prefill_from_clipboard(self) -> None:
         clip = self._read_clipboard()
@@ -1322,21 +1663,17 @@ class VideoDownloadDialog(tk.Toplevel if tk is not None else object):  # type: i
         out = set_video_download_dir_config(chosen)
         self.out_dir_var.set(str(out))
 
-    def _refresh_cookies_list(self) -> None:
+    def _cookies_hint(self, items) -> str:
         vd = self._vd
-        items = vd.list_stored_cookies()
-        tree = self._cookies_tree
-        if tree is not None:
-            tree.delete(*tree.get_children())
-            for it in items:
-                ts = time.strftime("%Y-%m-%d %H:%M", time.localtime(it.mtime))
-                tree.insert("", tk.END, iid=it.site, values=(it.site, ts, it.count))
         sites = "、".join(it.site for it in items) if items else "（暂无）"
-        self.cookies_hint_var.set(
+        tv = getattr(self, "_cookies_title_var", None)
+        if tv is not None:
+            tv.set(f"Cookies 管理（登录后才能下载的视频）· 已存：{sites}")
+        return (
             f"{vd.COOKIES_AUTO_HINT}（已存：{sites}；位置 {vd.tool_cookies_dir()}，按网站分别保存）。"
             "「打开 Edge 登录…」弹出独立的普通 Edge 窗口，在里面登录后关闭它，再点「导出 Cookies」（推荐，无需扩展；之后可「直接刷新」）；"
             "「导入…」选浏览器扩展导出的 cookies.txt，自动识别网站并移入工具文件夹（同网站覆盖旧文件）。"
-            "没有对应网站的文件时使用「浏览器 Cookies」设置（Chrome/Edge 需先完全关闭浏览器）。"
+            "没有对应网站的文件时使用上面选的浏览器（Chrome/Edge 需先完全关闭浏览器）。"
         )
 
     # ------------------------------------------------------------ 内置获取 Cookies（专用 Edge 配置 + CDP）
@@ -1399,46 +1736,6 @@ class VideoDownloadDialog(tk.Toplevel if tk is not None else object):  # type: i
             log(res.summary())
 
         self._grab_run("cookie-refresh", fn)
-
-    def _choose_cookies_file(self) -> None:
-        init = self._vd.default_download_dir()
-        chosen = filedialog.askopenfilename(
-            title="导入 Cookies 文件（Netscape 格式 cookies.txt）",
-            initialdir=str(init) if init.is_dir() else str(Path.home()),
-            filetypes=[("Cookies 文件", "*.txt"), ("所有文件", "*.*")],
-            parent=self,
-        )
-        if not chosen:
-            return
-        try:
-            res = import_video_cookies_file(chosen)
-        except self._vd.CookiesFileError as e:
-            messagebox.showerror("Cookies 文件无效", str(e), parent=self)
-            self._log(str(e))
-            return
-        self._refresh_cookies_list()
-        if res.moved:
-            verb = "已更新" if res.replaced else "已导入"
-            self._log(f"{verb} {res.site} 的 Cookies 文件：{res.stored.name}（{res.kept} 条，已移入工具文件夹）")
-        else:
-            self._log(f"{res.site} 的 Cookies 文件已在工具文件夹中，未改动。")
-        if res.warning:
-            self._log(res.warning)
-
-    def _delete_selected_cookies(self) -> None:
-        tree = self._cookies_tree
-        sel = tree.selection() if tree is not None else ()
-        if not sel:
-            messagebox.showinfo("删除 Cookies", "请先在列表里选择一个网站。", parent=self)
-            return
-        site = sel[0]
-        if not messagebox.askyesno("删除 Cookies", f"删除 {site} 的 Cookies 文件？", parent=self):
-            return
-        if delete_video_cookies(site):
-            self._log(f"已删除 {site} 的 Cookies 文件。")
-        else:
-            self._log(f"删除 {site} 的 Cookies 文件失败（可能已不存在或被占用）。")
-        self._refresh_cookies_list()
 
     def _open_dir(self) -> None:
         d = self._current_out_dir()
@@ -1590,27 +1887,12 @@ class VideoDownloadDialog(tk.Toplevel if tk is not None else object):  # type: i
             threading.Thread(target=runner.cancel, daemon=True, name="ytdlp-cancel").start()
 
     # ------------------------------------------------------------ events (main thread)
-    def _poll_events(self) -> None:
-        try:
-            for _ in range(500):
-                ev = self._events.get_nowait()
-                try:
-                    self._handle_event(ev)
-                except Exception:
-                    traceback.print_exc()
-        except queue.Empty:
-            pass
-        try:
-            self._poll_job = self.after(self.POLL_MS, self._poll_events)
-        except tk.TclError:
-            self._poll_job = None
-
     def _handle_event(self, ev: tuple) -> None:
         kind = ev[0]
         if kind == "log":
             self._log(str(ev[1]))
         elif kind == "cookies_refresh":
-            self._refresh_cookies_list()
+            self.app.refresh_cookies_views()
         elif kind == "tools":
             self._apply_tools(ev[1])
         elif kind == "start":
@@ -1657,24 +1939,15 @@ class VideoDownloadDialog(tk.Toplevel if tk is not None else object):  # type: i
             self.tool_var.set("正在检测 yt-dlp / ffmpeg…")
             self._probe_tools_async()
 
-    def _on_close(self) -> None:
-        if self._busy:
-            if not messagebox.askyesno(
-                "正在下载", "仍有任务在运行，取消并关闭窗口吗？", parent=self
-            ):
-                return
-            self._pip_cancel.set()
-            runner = self._runner
-            if runner is not None:
-                threading.Thread(target=runner.cancel, daemon=True, name="ytdlp-cancel").start()
-        if self._poll_job is not None:
-            try:
-                self.after_cancel(self._poll_job)
-            except tk.TclError:
-                pass
-            self._poll_job = None
-        self.app._video_dialog = None
-        self.destroy()
+    def _cancel_jobs(self) -> None:
+        self._pip_cancel.set()
+        runner = self._runner
+        if runner is not None:
+            threading.Thread(target=runner.cancel, daemon=True, name="ytdlp-cancel").start()
+
+
+# Backwards-compatible name (was a Toplevel window before the tabbed UI).
+VideoDownloadDialog = VideoDownloadPanel
 
 
 # ---------------------------------------------------------------- gallery download (gallery-dl)
@@ -1723,71 +1996,56 @@ def get_gallery_cookies_browser_config() -> str:
     return get_video_cookies_browser_config()
 
 
-class GalleryDownloadDialog(tk.Toplevel if tk is not None else object):  # type: ignore[misc]
-    """「下载图集」窗口：粘贴 E-Hentai/ExHentai 等链接 → gallery-dl 顺序下载。
+class GalleryDownloadPanel(ToolPanel):
+    """「图集下载」标签页：粘贴 E-Hentai/ExHentai 等链接 → gallery-dl 顺序下载。
 
     后台线程只往 ``self._events`` 放元组；Tk 只在主线程经 ``after()`` 轮询处理。
     """
 
-    POLL_MS = 100
+    TAB_TITLE = "图集下载"
 
-    def __init__(self, app: "App") -> None:
-        super().__init__(app)
+    def __init__(self, master, app: "App") -> None:
+        super().__init__(master, app)
         import gallery_fetch
         import video_dl
 
         self._gf = gallery_fetch
         self._vd = video_dl
-        self.app = app
-        self.title("下载图集（gallery-dl）")
-        self.geometry("820x560")
-        self.minsize(640, 420)
-        self.transient(app)
-        try:
-            self.configure(background=app.UI_BG)
-        except tk.TclError:
-            pass
-
-        self._events: "queue.Queue[tuple]" = queue.Queue()
-        self._runner = None
-        self._busy = False
         self._pip_cancel = threading.Event()
         self._gdl_base: Optional[List[str]] = None
         self._asked_install = False
-        self._poll_job: Optional[str] = None
         self._last_file: Optional[str] = None
         self._converted_n = 0
 
         self.out_dir_var = tk.StringVar(value=str(get_gallery_download_dir_config()))
         self.convert_webp_var = tk.BooleanVar(value=get_gallery_convert_webp_config())
         self.cookies_var = tk.StringVar(value=get_gallery_cookies_browser_config())
-        self.cookies_hint_var = tk.StringVar(value="")
-        self._cookies_tree = None
+        self._cookies: Optional[CookiesStoreFrame] = None
         self.tool_var = tk.StringVar(value="正在检测 gallery-dl…")
-        self.progress_var = tk.DoubleVar(value=0.0)
-        self.progress_text_var = tk.StringVar(value="")
 
         self._build()
-        self._refresh_cookies_list()
-        self._prefill_from_clipboard()
-        self.protocol("WM_DELETE_WINDOW", self._on_close)
-        self._poll_job = self.after(self.POLL_MS, self._poll_events)
+        self._start_polling()
         self._probe_tools_async()
+
+    def _on_first_shown(self) -> None:
+        if not self.url_text.get("1.0", "end-1c").strip():
+            self._prefill_from_clipboard()
 
     def _build(self) -> None:
         app = self.app
-        pad = {"padx": 8, "pady": 4}
+        pad = {"padx": 10, "pady": (8, 0)}
         root = ttk.Frame(self)
-        root.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
+        root.pack(fill=tk.BOTH, expand=True, padx=6, pady=(2, 8))
 
         url_outer, url_fr = app._make_section(root, "图集链接（每行一个，按顺序下载）")
         url_outer.pack(fill=tk.X, **pad)
         txt_fr = ttk.Frame(url_fr, style="Card.TFrame")
         txt_fr.pack(fill=tk.X)
-        self.url_text = tk.Text(txt_fr, height=5, wrap=tk.NONE, undo=True)
+        self.url_text = tk.Text(txt_fr, height=3, wrap=tk.NONE, undo=True)
+        app.style_text_widget(self.url_text)
         self.url_text.pack(side=tk.LEFT, fill=tk.X, expand=True)
         url_btns = ttk.Frame(txt_fr, style="Card.TFrame")
-        url_btns.pack(side=tk.LEFT, fill=tk.Y, padx=(6, 0))
+        url_btns.pack(side=tk.LEFT, fill=tk.Y, padx=(8, 0))
         ttk.Button(url_btns, text="粘贴", command=self._paste).pack(fill=tk.X, pady=(0, 4))
         ttk.Button(url_btns, text="清空", command=self._clear_urls).pack(fill=tk.X)
 
@@ -1802,14 +2060,14 @@ class GalleryDownloadDialog(tk.Toplevel if tk is not None else object):  # type:
         ttk.Button(row1, text="选择文件夹…", command=self._choose_dir).pack(side=tk.LEFT, padx=2)
         ttk.Button(row1, text="打开文件夹", command=self._open_dir).pack(side=tk.LEFT, padx=2)
         row2 = ttk.Frame(opt_fr, style="Card.TFrame")
-        row2.pack(fill=tk.X, pady=(4, 0))
+        row2.pack(fill=tk.X, pady=(6, 0))
         ttk.Checkbutton(
             row2,
             text="边下边把 webp 转成 jpg（并删除 webp）",
             variable=self.convert_webp_var,
             command=lambda: set_gallery_convert_webp_config(bool(self.convert_webp_var.get())),
         ).pack(side=tk.LEFT)
-        ttk.Label(row2, text="浏览器 Cookies：", style="Card.TLabel").pack(
+        ttk.Label(row2, text="没有 Cookies 文件时读取浏览器：", style="Card.TLabel").pack(
             side=tk.LEFT, padx=(16, 0)
         )
         combo = ttk.Combobox(
@@ -1824,31 +2082,8 @@ class GalleryDownloadDialog(tk.Toplevel if tk is not None else object):  # type:
             "<<ComboboxSelected>>",
             lambda e: set_video_cookies_browser_config(self.cookies_var.get()),
         )
-        rowc = ttk.Frame(opt_fr, style="Card.TFrame")
-        rowc.pack(fill=tk.X, pady=(4, 0))
-        ttk.Label(rowc, text="Cookies 文件：", style="Card.TLabel").pack(side=tk.LEFT, anchor=tk.N)
-        tree = ttk.Treeview(
-            rowc, columns=("site", "mtime", "count"), show="headings", height=3, selectmode="browse"
-        )
-        tree.heading("site", text="网站")
-        tree.heading("mtime", text="更新时间")
-        tree.heading("count", text="Cookie 条数")
-        tree.column("site", width=180, anchor=tk.W)
-        tree.column("mtime", width=150, anchor=tk.W)
-        tree.column("count", width=90, anchor=tk.E)
-        tree.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 4))
-        self._cookies_tree = tree
-        cbtns = ttk.Frame(rowc, style="Card.TFrame")
-        cbtns.pack(side=tk.LEFT, anchor=tk.N)
-        ttk.Button(cbtns, text="导入…", command=self._choose_cookies_file).pack(fill=tk.X, pady=(0, 4))
-        ttk.Button(cbtns, text="删除所选", command=self._delete_selected_cookies).pack(fill=tk.X)
-        rowh = ttk.Frame(opt_fr, style="Card.TFrame")
-        rowh.pack(fill=tk.X, pady=(2, 0))
-        ttk.Label(
-            rowh, textvariable=self.cookies_hint_var, style="Muted.TLabel", wraplength=760, justify=tk.LEFT
-        ).pack(side=tk.LEFT, fill=tk.X, expand=True)
         row3 = ttk.Frame(opt_fr, style="Card.TFrame")
-        row3.pack(fill=tk.X, pady=(4, 0))
+        row3.pack(fill=tk.X, pady=(6, 0))
         ttk.Label(row3, textvariable=self.tool_var, style="Muted.TLabel").pack(
             side=tk.LEFT, fill=tk.X, expand=True
         )
@@ -1860,44 +2095,27 @@ class GalleryDownloadDialog(tk.Toplevel if tk is not None else object):  # type:
         )
         self._update_btn.pack(side=tk.RIGHT, padx=2)
 
+        ck_outer, ck_fr, self._cookies_title_var, self._set_cookies_expanded = app._make_collapsible_section(
+            root, "Cookies（原图需要登录；与「视频下载」共用）", expanded=False
+        )
+        ck_outer.pack(fill=tk.X, **pad)
+        self._cookies = CookiesStoreFrame(ck_fr, app, log=self._log, hint=self._cookies_hint, height=2)
+        self._cookies.pack(fill=tk.X)
+
         run_outer, run_fr = app._make_section(root, "下载", export=True)
         run_outer.pack(fill=tk.BOTH, expand=True, **pad)
-        prow = ttk.Frame(run_fr, style="Card.TFrame")
-        prow.pack(fill=tk.X)
-        ttk.Progressbar(
-            prow, variable=self.progress_var, maximum=100.0, mode="determinate"
-        ).pack(side=tk.LEFT, fill=tk.X, expand=True)
-        ttk.Label(prow, textvariable=self.progress_text_var, style="Card.TLabel", width=46).pack(
-            side=tk.LEFT, padx=(8, 0)
-        )
-        log_fr = ttk.Frame(run_fr, style="Card.TFrame")
-        log_fr.pack(fill=tk.BOTH, expand=True, pady=(6, 4))
-        self.log_text = tk.Text(log_fr, height=10, wrap=tk.WORD, state=tk.DISABLED)
-        log_scroll = ttk.Scrollbar(log_fr, orient=tk.VERTICAL, command=self.log_text.yview)
-        self.log_text.configure(yscrollcommand=log_scroll.set)
-        self.log_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        log_scroll.pack(side=tk.LEFT, fill=tk.Y)
         brow = ttk.Frame(run_fr, style="Card.TFrame")
-        brow.pack(fill=tk.X)
-        self._download_btn = ttk.Button(brow, text="下载", command=self._start_download)
-        self._download_btn.pack(side=tk.LEFT, padx=(0, 4))
+        brow.pack(fill=tk.X, pady=(0, 6))
+        self._download_btn = ttk.Button(
+            brow, text="开始下载", command=self._start_download, style="Primary.TButton"
+        )
+        self._download_btn.pack(side=tk.LEFT, padx=(0, 6))
         self._cancel_btn = ttk.Button(
             brow, text="取消", command=self._cancel, state=tk.DISABLED
         )
         self._cancel_btn.pack(side=tk.LEFT, padx=4)
-        ttk.Button(brow, text="关闭", command=self._on_close).pack(side=tk.RIGHT)
-
-    def _log(self, msg: str) -> None:
-        self.log_text.configure(state=tk.NORMAL)
-        self.log_text.insert(tk.END, msg + "\n")
-        lines = int(self.log_text.index("end-1c").split(".")[0])
-        if lines > 2000:
-            self.log_text.delete("1.0", f"{lines - 2000}.0")
-        self.log_text.see(tk.END)
-        self.log_text.configure(state=tk.DISABLED)
-
-    def _emit(self, event: tuple) -> None:
-        self._events.put(event)
+        self._make_progress(run_fr)
+        self._make_log(run_fr)
 
     def _set_busy(self, busy: bool) -> None:
         self._busy = busy
@@ -1906,12 +2124,6 @@ class GalleryDownloadDialog(tk.Toplevel if tk is not None else object):  # type:
         st = tk.DISABLED if busy else tk.NORMAL
         self._update_btn.configure(state=st)
         self._install_btn.configure(state=st)
-
-    def _read_clipboard(self) -> str:
-        try:
-            return self.clipboard_get()
-        except tk.TclError:
-            return ""
 
     def _prefill_from_clipboard(self) -> None:
         clip = self._read_clipboard()
@@ -1952,61 +2164,19 @@ class GalleryDownloadDialog(tk.Toplevel if tk is not None else object):  # type:
         out = set_gallery_download_dir_config(chosen)
         self.out_dir_var.set(str(out))
 
-    def _refresh_cookies_list(self) -> None:
+    def _cookies_hint(self, items) -> str:
         vd = self._vd
-        items = vd.list_stored_cookies()
-        tree = self._cookies_tree
-        if tree is not None:
-            tree.delete(*tree.get_children())
-            for it in items:
-                ts = time.strftime("%Y-%m-%d %H:%M", time.localtime(it.mtime))
-                tree.insert("", tk.END, iid=it.site, values=(it.site, ts, it.count))
         sites = "、".join(it.site for it in items) if items else "（暂无）"
-        self.cookies_hint_var.set(
-            f"原图需要登录：导入 e-hentai.org / exhentai.org 的 Cookies（与「下载视频」共用 "
+        tv = getattr(self, "_cookies_title_var", None)
+        if tv is not None:
+            has_eh = any("hentai" in it.site for it in items)
+            tag = "已有 E 站 Cookies ✓" if has_eh else "未导入 E 站 Cookies（只能下预览图）"
+            tv.set(f"Cookies（原图需要登录；与「视频下载」共用）· {tag}")
+        return (
+            f"原图需要登录：导入 e-hentai.org / exhentai.org 的 Cookies（与「视频下载」共用 "
             f"{vd.tool_cookies_dir()}）。未登录时多为预览 webp，可勾选上方自动转 jpg。"
             f"已存：{sites}。"
         )
-
-    def _choose_cookies_file(self) -> None:
-        init = self._vd.default_download_dir()
-        chosen = filedialog.askopenfilename(
-            title="导入 Cookies 文件（Netscape 格式 cookies.txt）",
-            initialdir=str(init) if init.is_dir() else str(Path.home()),
-            filetypes=[("Cookies 文件", "*.txt"), ("所有文件", "*.*")],
-            parent=self,
-        )
-        if not chosen:
-            return
-        try:
-            res = import_video_cookies_file(chosen)
-        except self._vd.CookiesFileError as e:
-            messagebox.showerror("Cookies 文件无效", str(e), parent=self)
-            self._log(str(e))
-            return
-        self._refresh_cookies_list()
-        if res.moved:
-            verb = "已更新" if res.replaced else "已导入"
-            self._log(f"{verb} {res.site} 的 Cookies 文件：{res.stored.name}（{res.kept} 条）")
-        else:
-            self._log(f"{res.site} 的 Cookies 文件已在工具文件夹中，未改动。")
-        if res.warning:
-            self._log(res.warning)
-
-    def _delete_selected_cookies(self) -> None:
-        tree = self._cookies_tree
-        sel = tree.selection() if tree is not None else ()
-        if not sel:
-            messagebox.showinfo("删除 Cookies", "请先在列表里选择一个网站。", parent=self)
-            return
-        site = sel[0]
-        if not messagebox.askyesno("删除 Cookies", f"删除 {site} 的 Cookies 文件？", parent=self):
-            return
-        if delete_video_cookies(site):
-            self._log(f"已删除 {site} 的 Cookies 文件。")
-        else:
-            self._log(f"删除 {site} 的 Cookies 文件失败（可能已不存在或被占用）。")
-        self._refresh_cookies_list()
 
     def _open_dir(self) -> None:
         d = self._current_out_dir()
@@ -2131,21 +2301,6 @@ class GalleryDownloadDialog(tk.Toplevel if tk is not None else object):  # type:
         if runner is not None:
             threading.Thread(target=runner.cancel, daemon=True, name="gdl-cancel").start()
 
-    def _poll_events(self) -> None:
-        try:
-            for _ in range(500):
-                ev = self._events.get_nowait()
-                try:
-                    self._handle_event(ev)
-                except Exception:
-                    traceback.print_exc()
-        except queue.Empty:
-            pass
-        try:
-            self._poll_job = self.after(self.POLL_MS, self._poll_events)
-        except tk.TclError:
-            self._poll_job = None
-
     def _handle_event(self, ev: tuple) -> None:
         kind = ev[0]
         if kind == "log":
@@ -2190,7 +2345,7 @@ class GalleryDownloadDialog(tk.Toplevel if tk is not None else object):  # type:
             self.progress_text_var.set(msg)
             self._log(msg)
             self.app._set_status(f"图集{msg}")
-            self._refresh_cookies_list()
+            self.app.refresh_cookies_views()
         elif kind == "pip_done":
             _, rc, upgrade = ev
             self._set_busy(False)
@@ -2204,24 +2359,15 @@ class GalleryDownloadDialog(tk.Toplevel if tk is not None else object):  # type:
             self.tool_var.set("正在检测 gallery-dl…")
             self._probe_tools_async()
 
-    def _on_close(self) -> None:
-        if self._busy:
-            if not messagebox.askyesno(
-                "正在下载", "仍有任务在运行，取消并关闭窗口吗？", parent=self
-            ):
-                return
-            self._pip_cancel.set()
-            runner = self._runner
-            if runner is not None:
-                threading.Thread(target=runner.cancel, daemon=True, name="gdl-cancel").start()
-        if self._poll_job is not None:
-            try:
-                self.after_cancel(self._poll_job)
-            except tk.TclError:
-                pass
-            self._poll_job = None
-        self.app._gallery_dialog = None
-        self.destroy()
+    def _cancel_jobs(self) -> None:
+        self._pip_cancel.set()
+        runner = self._runner
+        if runner is not None:
+            threading.Thread(target=runner.cancel, daemon=True, name="gdl-cancel").start()
+
+
+GalleryDownloadDialog = GalleryDownloadPanel
+
 
 # ---------------------------------------------------------------- video upscale (Real-ESRGAN)
 
@@ -2321,36 +2467,22 @@ def set_video_upscale_encoder_config(value: str) -> str:
     return key
 
 
-class VideoUpscaleDialog(tk.Toplevel if tk is not None else object):  # type: ignore[misc]
-    """「视频放大」窗口：Real-ESRGAN ncnn-vulkan 分段放大长视频。
+class VideoUpscalePanel(ToolPanel):
+    """「视频放大」标签页：Real-ESRGAN ncnn-vulkan 分段放大长视频。
 
     后台线程只往 ``self._events`` 放元组；Tk 只在主线程经 ``after()`` 轮询处理。
     """
 
-    POLL_MS = 100
+    TAB_TITLE = "视频放大"
     TARGET_LABELS = (("2K", "2K（1440p）"), ("1080p", "1080p"), ("4K", "4K"))
     ENCODER_LABELS = (("auto", "自动（优先 hevc_nvenc）"), ("hevc_nvenc", "HEVC NVENC"), ("libx264", "libx264"))
 
-    def __init__(self, app: "App") -> None:
-        super().__init__(app)
+    def __init__(self, master, app: "App") -> None:
+        super().__init__(master, app)
         import video_upscale as vu
 
         self._vu = vu
-        self.app = app
-        self.title("视频放大（Real-ESRGAN）")
-        self.geometry("860x620")
-        self.minsize(680, 460)
-        self.transient(app)
-        try:
-            self.configure(background=app.UI_BG)
-        except tk.TclError:
-            pass
-
-        self._events: "queue.Queue[tuple]" = queue.Queue()
-        self._runner = None
-        self._busy = False
         self._install_cancel = threading.Event()
-        self._poll_job: Optional[str] = None
         self._asked_install = False
         self._tools: dict = {}
         self._files: List[Path] = []
@@ -2363,35 +2495,54 @@ class VideoUpscaleDialog(tk.Toplevel if tk is not None else object):  # type: ig
         self.denoise_var = tk.DoubleVar(value=get_video_upscale_denoise_config())
         self.encoder_var = tk.StringVar(value=get_video_upscale_encoder_config())
         self.tool_var = tk.StringVar(value="正在检测放大引擎 / ffmpeg…")
-        self.progress_var = tk.DoubleVar(value=0.0)
-        self.progress_text_var = tk.StringVar(value="")
         self.denoise_label_var = tk.StringVar(value="")
 
         self._build()
         self._sync_denoise_state()
         self._sync_out_dir_state()
-        self.protocol("WM_DELETE_WINDOW", self._on_close)
-        self._poll_job = self.after(self.POLL_MS, self._poll_events)
+        self._start_polling()
         self._probe_tools_async()
+
+    def drop_targets(self) -> list:
+        """Widgets that should accept dropped video files / folders."""
+        return [w for w in (self, getattr(self, "file_list", None)) if w is not None]
+
+    def add_dropped(self, paths: Sequence[Path]) -> int:
+        """Add dropped files / folders (top-level videos of a folder). Returns #videos found."""
+        found: List[Path] = []
+        for p in paths:
+            try:
+                if p.is_dir():
+                    for c in sorted(p.iterdir(), key=lambda q: natural_key(q.name)):
+                        if c.is_file() and self._vu.is_video_file(c):
+                            found.append(c)
+                elif p.is_file() and self._vu.is_video_file(p):
+                    found.append(p)
+            except OSError:
+                continue
+        if found:
+            self._add_paths(found)
+        return len(found)
 
     def _build(self) -> None:
         app = self.app
         vu = self._vu
-        pad = {"padx": 8, "pady": 4}
+        pad = {"padx": 10, "pady": (8, 0)}
         root = ttk.Frame(self)
-        root.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
+        root.pack(fill=tk.BOTH, expand=True, padx=6, pady=(2, 8))
 
-        files_outer, files_fr = app._make_section(root, "视频文件（按顺序放大）")
+        files_outer, files_fr = app._make_section(root, "视频文件（按顺序放大；可把视频或文件夹拖到这里）")
         files_outer.pack(fill=tk.X, **pad)
         list_row = ttk.Frame(files_fr, style="Card.TFrame")
         list_row.pack(fill=tk.X)
-        self.file_list = tk.Listbox(list_row, height=5, selectmode=tk.EXTENDED, exportselection=False)
+        self.file_list = tk.Listbox(list_row, height=6, selectmode=tk.EXTENDED, exportselection=False)
+        app.style_listbox(self.file_list)
         scroll = ttk.Scrollbar(list_row, orient=tk.VERTICAL, command=self.file_list.yview)
         self.file_list.configure(yscrollcommand=scroll.set)
         self.file_list.pack(side=tk.LEFT, fill=tk.X, expand=True)
         scroll.pack(side=tk.LEFT, fill=tk.Y)
         btns = ttk.Frame(list_row, style="Card.TFrame")
-        btns.pack(side=tk.LEFT, fill=tk.Y, padx=(6, 0))
+        btns.pack(side=tk.LEFT, fill=tk.Y, padx=(8, 0))
         ttk.Button(btns, text="添加文件…", command=self._add_files).pack(fill=tk.X, pady=(0, 4))
         ttk.Button(btns, text="添加文件夹…", command=self._add_folder).pack(fill=tk.X, pady=(0, 4))
         ttk.Button(btns, text="移除选中", command=self._remove_selected).pack(fill=tk.X, pady=(0, 4))
@@ -2417,7 +2568,7 @@ class VideoUpscaleDialog(tk.Toplevel if tk is not None else object):  # type: ig
         self._open_dir_btn.pack(side=tk.LEFT, padx=2)
 
         row2 = ttk.Frame(opt_fr, style="Card.TFrame")
-        row2.pack(fill=tk.X, pady=(4, 0))
+        row2.pack(fill=tk.X, pady=(6, 0))
         ttk.Label(row2, text="目标分辨率：", style="Card.TLabel").pack(side=tk.LEFT)
         target_values = [lab for _k, lab in self.TARGET_LABELS]
         self._target_combo = ttk.Combobox(
@@ -2436,7 +2587,7 @@ class VideoUpscaleDialog(tk.Toplevel if tk is not None else object):  # type: ig
         self._model_combo.bind("<<ComboboxSelected>>", self._on_model_change)
 
         row3 = ttk.Frame(opt_fr, style="Card.TFrame")
-        row3.pack(fill=tk.X, pady=(4, 0))
+        row3.pack(fill=tk.X, pady=(6, 0))
         ttk.Label(row3, text="降噪强度：", style="Card.TLabel").pack(side=tk.LEFT)
         self._denoise_scale = ttk.Scale(
             row3,
@@ -2455,7 +2606,7 @@ class VideoUpscaleDialog(tk.Toplevel if tk is not None else object):  # type: ig
         self._encoder_combo.bind("<<ComboboxSelected>>", self._on_encoder_change)
 
         row4 = ttk.Frame(opt_fr, style="Card.TFrame")
-        row4.pack(fill=tk.X, pady=(4, 0))
+        row4.pack(fill=tk.X, pady=(6, 0))
         ttk.Label(row4, textvariable=self.tool_var, style="Muted.TLabel", wraplength=620, justify=tk.LEFT).pack(
             side=tk.LEFT, fill=tk.X, expand=True
         )
@@ -2464,40 +2615,14 @@ class VideoUpscaleDialog(tk.Toplevel if tk is not None else object):  # type: ig
 
         run_outer, run_fr = app._make_section(root, "放大", export=True)
         run_outer.pack(fill=tk.BOTH, expand=True, **pad)
-        prow = ttk.Frame(run_fr, style="Card.TFrame")
-        prow.pack(fill=tk.X)
-        ttk.Progressbar(prow, variable=self.progress_var, maximum=100.0, mode="determinate").pack(
-            side=tk.LEFT, fill=tk.X, expand=True
-        )
-        ttk.Label(prow, textvariable=self.progress_text_var, style="Card.TLabel", width=48).pack(
-            side=tk.LEFT, padx=(8, 0)
-        )
-        log_fr = ttk.Frame(run_fr, style="Card.TFrame")
-        log_fr.pack(fill=tk.BOTH, expand=True, pady=(6, 4))
-        self.log_text = tk.Text(log_fr, height=10, wrap=tk.WORD, state=tk.DISABLED)
-        log_scroll = ttk.Scrollbar(log_fr, orient=tk.VERTICAL, command=self.log_text.yview)
-        self.log_text.configure(yscrollcommand=log_scroll.set)
-        self.log_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        log_scroll.pack(side=tk.LEFT, fill=tk.Y)
         brow = ttk.Frame(run_fr, style="Card.TFrame")
-        brow.pack(fill=tk.X)
-        self._start_btn = ttk.Button(brow, text="开始放大", command=self._start)
-        self._start_btn.pack(side=tk.LEFT, padx=(0, 4))
+        brow.pack(fill=tk.X, pady=(0, 6))
+        self._start_btn = ttk.Button(brow, text="开始放大", command=self._start, style="Primary.TButton")
+        self._start_btn.pack(side=tk.LEFT, padx=(0, 6))
         self._cancel_btn = ttk.Button(brow, text="取消", command=self._cancel, state=tk.DISABLED)
         self._cancel_btn.pack(side=tk.LEFT, padx=4)
-        ttk.Button(brow, text="关闭", command=self._on_close).pack(side=tk.RIGHT)
-
-    def _log(self, msg: str) -> None:
-        self.log_text.configure(state=tk.NORMAL)
-        self.log_text.insert(tk.END, msg + "\n")
-        lines = int(self.log_text.index("end-1c").split(".")[0])
-        if lines > 2000:
-            self.log_text.delete("1.0", f"{lines - 2000}.0")
-        self.log_text.see(tk.END)
-        self.log_text.configure(state=tk.DISABLED)
-
-    def _emit(self, event: tuple) -> None:
-        self._events.put(event)
+        self._make_progress(run_fr)
+        self._make_log(run_fr)
 
     def _set_busy(self, busy: bool) -> None:
         self._busy = busy
@@ -2836,21 +2961,6 @@ class VideoUpscaleDialog(tk.Toplevel if tk is not None else object):  # type: ig
         if runner is not None:
             threading.Thread(target=runner.cancel, daemon=True, name="upscale-cancel").start()
 
-    def _poll_events(self) -> None:
-        try:
-            for _ in range(500):
-                ev = self._events.get_nowait()
-                try:
-                    self._handle_event(ev)
-                except Exception:
-                    traceback.print_exc()
-        except queue.Empty:
-            pass
-        try:
-            self._poll_job = self.after(self.POLL_MS, self._poll_events)
-        except tk.TclError:
-            self._poll_job = None
-
     def _handle_event(self, ev: tuple) -> None:
         kind = ev[0]
         if kind == "log":
@@ -2899,24 +3009,14 @@ class VideoUpscaleDialog(tk.Toplevel if tk is not None else object):  # type: ig
             self.tool_var.set("正在检测放大引擎 / ffmpeg…")
             self._probe_tools_async()
 
-    def _on_close(self) -> None:
-        if self._busy:
-            if not messagebox.askyesno(
-                "正在处理", "仍有任务在运行，取消并关闭窗口吗？", parent=self
-            ):
-                return
-            self._install_cancel.set()
-            runner = self._runner
-            if runner is not None:
-                threading.Thread(target=runner.cancel, daemon=True, name="upscale-cancel").start()
-        if self._poll_job is not None:
-            try:
-                self.after_cancel(self._poll_job)
-            except tk.TclError:
-                pass
-            self._poll_job = None
-        self.app._upscale_dialog = None
-        self.destroy()
+    def _cancel_jobs(self) -> None:
+        self._install_cancel.set()
+        runner = self._runner
+        if runner is not None:
+            threading.Thread(target=runner.cancel, daemon=True, name="upscale-cancel").start()
+
+
+VideoUpscaleDialog = VideoUpscalePanel
 
 
 class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
@@ -2930,9 +3030,12 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
     def __init__(self) -> None:
         super().__init__()
-        self.title("图片 / PDF 导出 PDF")
-        self.geometry("1040x720")
-        self.minsize(900, 580)
+        self.title("PDF 工具箱 — 图片转 PDF · OCR 翻译 · 视频 / 图集下载 · 视频放大")
+        self._theme_key = get_ui_theme_config()
+        self._font_size = UI_FONT_SIZES.get(get_ui_font_size_config(), 10)
+        self._apply_palette(self._theme_key)
+        self.minsize(960, 640)
+        self._restore_window_geometry()
 
         self.paths: List[Path] = []
         self.source_folder: Optional[Path] = None
@@ -2943,9 +3046,17 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._ocr_import_btn: Optional[ttk.Button] = None
         self._ocr_translate_btn: Optional[ttk.Button] = None
         self._last_ocr_en_txt: Optional[Path] = None
-        self._video_dialog: Optional["VideoDownloadDialog"] = None
-        self._gallery_dialog: Optional["GalleryDownloadDialog"] = None
-        self._upscale_dialog: Optional["VideoUpscaleDialog"] = None
+        # Tabbed UI
+        self._notebook: Optional[ttk.Notebook] = None
+        self._tab_frames: Dict[str, ttk.Frame] = {}
+        self._panels: Dict[str, "ToolPanel"] = {}
+        self._cookies_views: List["CookiesStoreFrame"] = []
+        self._job_tab: Optional[str] = None
+        self._jobs_var: Optional[tk.StringVar] = None
+        self._cancel_btns: List[ttk.Button] = []
+        self._settings_win: Optional[tk.Toplevel] = None
+        self._tkdnd_on_drop = None
+        self._closing = False
         self.output_dir: Path = ensure_default_output_dir()
         self.direct_export_var: Optional[tk.BooleanVar] = None
         self.translate_then_export_var: Optional[tk.BooleanVar] = None
@@ -2991,6 +3102,9 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
         self._build_ui()
         self._refresh_output_dir_label()
+        self.protocol("WM_DELETE_WINDOW", self._on_app_close)
+        self.select_tab(get_ui_last_tab_config())
+        self.after(800, self._refresh_jobs_indicator)
         # Do NOT block Tk startup with Ollama HTTP or translate_local import.
         self.after(150, self._refresh_ollama_model_combo_async)
         self.after(200, self._poll_ui_queue)
@@ -3004,112 +3118,210 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
         )
 
     # ------------------------------------------------------------------ UI
-    # Soft accent palette (not garish): soft blue / teal / slate
-    UI_BG = "#f4f7fb"
+    # Palette defaults (light); real values come from UI_THEMES via _apply_palette.
+    UI_BG = "#f3f5f9"
     UI_CARD = "#ffffff"
-    UI_HEADER_BG = "#e8f0fe"
-    UI_ACCENT = "#4a7fd4"
+    UI_HEADER_BG = "#eaf1fd"
+    UI_ACCENT = "#3b73d1"
     UI_ACCENT_SOFT = "#5b8fa8"
     UI_MUTED = "#5f6b7a"
-    UI_BORDER = "#d5dde8"
-    UI_EXPORT_BG = "#e8f5ef"
-    UI_EXPORT_ACCENT = "#3d8b6e"
-    UI_HINT_BG = "#f0f4f8"
+    UI_BORDER = "#d9e0ea"
+    UI_EXPORT_BG = "#e7f5ee"
+    UI_EXPORT_ACCENT = "#2f8a65"
+    UI_HINT_BG = "#eef2f7"
+    UI_TEXT = "#1f2933"
+    UI_FIELD = "#ffffff"
+    UI_SELECT = "#3b73d1"
+    UI_TOPBAR = "#ffffff"
+    UI_THUMB_BG = "#eef2f7"
+    UI_THUMB_CELL = "#e4e9f0"
+    UI_THUMB_IMG = "#f5f7fa"
+    UI_ACCENT_HOVER = "#2f5fb0"
+    UI_ACCENT_TEXT = "#ffffff"
+    UI_DISABLED = "#a9b4c2"
+    FONT_FAMILY = "Microsoft YaHei UI"
+
+    def _apply_palette(self, theme: str) -> None:
+        pal = UI_THEMES.get(theme) or UI_THEMES["light"]
+        for k, v in pal.items():
+            setattr(self, f"UI_{k}", v)
+
+    def _pick_font_family(self) -> str:
+        try:
+            from tkinter import font as tkfont
+
+            fams = {f.lower(): f for f in tkfont.families(self)}
+        except Exception:
+            return "TkDefaultFont"
+        for cand in ("Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", "Noto Sans CJK SC", "DejaVu Sans"):
+            if cand.lower() in fams:
+                return fams[cand.lower()]
+        return "TkDefaultFont"
+
+    def _font(self, delta: int = 0, weight: str = "normal"):
+        return (self.FONT_FAMILY, self._font_size + delta, weight)
 
     def _apply_ttk_theme(self) -> None:
-        """clam theme + light accent styles for clearer section scanning."""
+        """clam + one consistent palette, readable YaHei fonts, primary buttons."""
         style = ttk.Style(self)
         try:
             style.theme_use("clam")
         except tk.TclError:
             pass
-        bg = self.UI_BG
-        card = self.UI_CARD
-        accent = self.UI_ACCENT
-        muted = self.UI_MUTED
-        border = self.UI_BORDER
+        self.FONT_FAMILY = self._pick_font_family()
+        try:
+            from tkinter import font as tkfont
+
+            for name in ("TkDefaultFont", "TkTextFont", "TkMenuFont", "TkHeadingFont", "TkCaptionFont"):
+                try:
+                    tkfont.nametofont(name).configure(family=self.FONT_FAMILY, size=self._font_size)
+                except tk.TclError:
+                    pass
+            try:
+                tkfont.nametofont("TkSmallCaptionFont").configure(
+                    family=self.FONT_FAMILY, size=max(8, self._font_size - 1)
+                )
+            except tk.TclError:
+                pass
+        except Exception:
+            pass
+
+        bg, card, text = self.UI_BG, self.UI_CARD, self.UI_TEXT
+        accent, muted, border = self.UI_ACCENT, self.UI_MUTED, self.UI_BORDER
+        field = self.UI_FIELD
         self.configure(background=bg)
-        style.configure(".", background=bg, foreground="#1f2933")
+        # Classic tk widgets (Listbox / Text / Combobox dropdown) follow the palette too.
+        self.option_add("*TCombobox*Listbox.background", field)
+        self.option_add("*TCombobox*Listbox.foreground", text)
+        self.option_add("*TCombobox*Listbox.selectBackground", self.UI_SELECT)
+        self.option_add("*TCombobox*Listbox.selectForeground", "#ffffff")
+        self.option_add("*TCombobox*Listbox.font", self._font())
+
+        style.configure(".", background=bg, foreground=text, font=self._font(),
+                        bordercolor=border, lightcolor=card, darkcolor=border,
+                        troughcolor=self.UI_HINT_BG, focuscolor=accent,
+                        selectbackground=self.UI_SELECT, selectforeground="#ffffff",
+                        fieldbackground=field, insertcolor=text)
+        style.map(".", foreground=[("disabled", self.UI_DISABLED)])
         style.configure("TFrame", background=bg)
         style.configure("Card.TFrame", background=card)
-        style.configure(
-            "Header.TLabel",
-            background=self.UI_HEADER_BG,
-            foreground=accent,
-            font=("Segoe UI", 10, "bold"),
-            padding=(10, 5),
-        )
-        style.configure(
-            "HeaderExport.TLabel",
-            background=self.UI_EXPORT_BG,
-            foreground=self.UI_EXPORT_ACCENT,
-            font=("Segoe UI", 10, "bold"),
-            padding=(10, 5),
-        )
-        style.configure(
-            "Muted.TLabel",
-            background=card,
-            foreground=muted,
-            font=("Segoe UI", 9),
-        )
-        style.configure(
-            "Card.TLabel",
-            background=card,
-            foreground="#1f2933",
-        )
-        style.configure(
-            "Hint.TLabel",
-            background=self.UI_HINT_BG,
-            foreground=muted,
-            font=("Segoe UI", 9),
-        )
-        style.configure(
-            "TLabelframe",
-            background=card,
-            bordercolor=border,
-            relief="solid",
-            borderwidth=1,
-        )
-        style.configure(
-            "TLabelframe.Label",
-            background=card,
-            foreground=accent,
-            font=("Segoe UI", 9, "bold"),
-        )
-        style.configure(
-            "Accent.TLabelframe",
-            background=card,
-            bordercolor=accent,
-            relief="solid",
-            borderwidth=1,
-        )
-        style.configure(
-            "Accent.TLabelframe.Label",
-            background=card,
-            foreground=accent,
-            font=("Segoe UI", 9, "bold"),
-        )
-        style.configure(
-            "Export.TLabelframe",
-            background=card,
-            bordercolor=self.UI_EXPORT_ACCENT,
-            relief="solid",
-            borderwidth=1,
-        )
-        style.configure(
-            "Export.TLabelframe.Label",
-            background=card,
-            foreground=self.UI_EXPORT_ACCENT,
-            font=("Segoe UI", 9, "bold"),
-        )
-        style.configure("TButton", padding=(8, 4))
-        style.configure("TCheckbutton", background=card)
-        style.configure("TRadiobutton", background=card)
-        style.configure("TCombobox", padding=2)
-        style.map(
-            "TButton",
-            background=[("active", self.UI_HEADER_BG)],
-        )
+        style.configure("Topbar.TFrame", background=self.UI_TOPBAR)
+        style.configure("TLabel", background=bg, foreground=text)
+        style.configure("Card.TLabel", background=card, foreground=text)
+        style.configure("Muted.TLabel", background=card, foreground=muted, font=self._font(-1))
+        style.configure("Hint.TLabel", background=self.UI_HINT_BG, foreground=muted, font=self._font(-1))
+        style.configure("Header.TLabel", background=self.UI_HEADER_BG, foreground=accent,
+                        font=self._font(0, "bold"), padding=(10, 6))
+        style.configure("HeaderExport.TLabel", background=self.UI_EXPORT_BG,
+                        foreground=self.UI_EXPORT_ACCENT, font=self._font(0, "bold"), padding=(10, 6))
+        style.configure("AppTitle.TLabel", background=self.UI_TOPBAR, foreground=text,
+                        font=self._font(3, "bold"))
+        style.configure("AppSub.TLabel", background=self.UI_TOPBAR, foreground=muted, font=self._font(-1))
+        style.configure("Status.TLabel", background=self.UI_HEADER_BG, foreground=text,
+                        font=self._font(-1), padding=(8, 5))
+        style.configure("StatusJobs.TLabel", background=self.UI_HEADER_BG, foreground=accent,
+                        font=self._font(-1, "bold"), padding=(8, 5))
+        style.configure("Count.TLabel", background=card, foreground=accent, font=self._font(0, "bold"))
+
+        # Notebook tabs
+        style.configure("TNotebook", background=bg, borderwidth=0, tabmargins=(10, 6, 10, 0))
+        style.configure("TNotebook.Tab", background=self.UI_HINT_BG, foreground=muted,
+                        padding=(18, 8), font=self._font(1), borderwidth=0)
+        style.map("TNotebook.Tab",
+                  background=[("selected", card), ("active", self.UI_HEADER_BG)],
+                  foreground=[("selected", accent), ("active", text)],
+                  font=[("selected", self._font(1, "bold"))],
+                  expand=[("selected", (0, 2, 0, 0))])
+
+        # Buttons
+        style.configure("TButton", padding=(12, 5), background=card, foreground=text,
+                        bordercolor=border, focuscolor=card, font=self._font())
+        style.map("TButton", background=[("disabled", card), ("pressed", self.UI_HEADER_BG),
+                                         ("active", self.UI_HEADER_BG)],
+                  bordercolor=[("active", accent)])
+        style.configure("Primary.TButton", padding=(18, 7), background=accent,
+                        foreground=self.UI_ACCENT_TEXT, bordercolor=accent,
+                        lightcolor=accent, darkcolor=accent, focuscolor=accent,
+                        font=self._font(1, "bold"))
+        style.map("Primary.TButton",
+                  background=[("disabled", self.UI_HINT_BG), ("pressed", self.UI_ACCENT_HOVER),
+                              ("active", self.UI_ACCENT_HOVER)],
+                  foreground=[("disabled", self.UI_DISABLED)],
+                  bordercolor=[("disabled", border)],
+                  lightcolor=[("disabled", self.UI_HINT_BG), ("active", self.UI_ACCENT_HOVER)],
+                  darkcolor=[("disabled", self.UI_HINT_BG), ("active", self.UI_ACCENT_HOVER)])
+        style.configure("Topbar.TButton", padding=(12, 5), background=self.UI_TOPBAR)
+        style.map("Topbar.TButton", background=[("active", self.UI_HEADER_BG)])
+
+        style.configure("TCheckbutton", background=card, foreground=text, indicatorbackground=field,
+                        indicatorforeground="#ffffff", indicatormargin=(0, 0, 6, 0))
+        style.map("TCheckbutton", background=[("active", card)],
+                  indicatorbackground=[("selected", accent), ("pressed", self.UI_HEADER_BG)],
+                  indicatorforeground=[("selected", "#ffffff")])
+        style.configure("TRadiobutton", background=card, foreground=text, indicatorbackground=field,
+                        indicatorforeground="#ffffff", indicatormargin=(0, 0, 6, 0))
+        style.map("TRadiobutton", background=[("active", card)],
+                  indicatorbackground=[("selected", accent)])
+        style.configure("TEntry", padding=4, fieldbackground=field, foreground=text)
+        style.configure("TCombobox", padding=3, fieldbackground=field, foreground=text,
+                        arrowcolor=text, background=card)
+        style.map("TCombobox", fieldbackground=[("readonly", field)],
+                  foreground=[("readonly", text)],
+                  selectbackground=[("readonly", field)], selectforeground=[("readonly", text)])
+        style.configure("Treeview", background=field, fieldbackground=field, foreground=text,
+                        rowheight=max(24, self._font_size * 2 + 6), bordercolor=border)
+        style.map("Treeview", background=[("selected", self.UI_SELECT)],
+                  foreground=[("selected", "#ffffff")])
+        style.configure("Treeview.Heading", background=self.UI_HEADER_BG, foreground=text,
+                        font=self._font(-1, "bold"), relief="flat", padding=(6, 4))
+        style.configure("Accent.Horizontal.TProgressbar", background=accent,
+                        troughcolor=self.UI_HINT_BG, bordercolor=border,
+                        lightcolor=accent, darkcolor=accent, thickness=14)
+        style.configure("TScrollbar", background=card, troughcolor=bg, bordercolor=border,
+                        arrowcolor=muted)
+        style.configure("Horizontal.TScale", background=card, troughcolor=self.UI_HINT_BG)
+        style.configure("TLabelframe", background=card, bordercolor=border, relief="solid", borderwidth=1)
+        style.configure("TLabelframe.Label", background=card, foreground=accent,
+                        font=self._font(-1, "bold"))
+
+    def style_text_widget(self, w, *, log: bool = False) -> None:
+        """Apply the palette to a classic ``tk.Text``."""
+        try:
+            w.configure(
+                background=self.UI_FIELD,
+                foreground=self.UI_TEXT,
+                insertbackground=self.UI_TEXT,
+                selectbackground=self.UI_SELECT,
+                selectforeground="#ffffff",
+                relief=tk.FLAT,
+                borderwidth=0,
+                highlightthickness=1,
+                highlightbackground=self.UI_BORDER,
+                highlightcolor=self.UI_ACCENT,
+                padx=6,
+                pady=4,
+                font=self._font(-1) if log else self._font(),
+            )
+        except tk.TclError:
+            pass
+
+    def style_listbox(self, lb) -> None:
+        try:
+            lb.configure(
+                background=self.UI_FIELD,
+                foreground=self.UI_TEXT,
+                selectbackground=self.UI_SELECT,
+                selectforeground="#ffffff",
+                highlightthickness=1,
+                highlightbackground=self.UI_BORDER,
+                highlightcolor=self.UI_ACCENT,
+                relief=tk.FLAT,
+                borderwidth=0,
+                activestyle="none",
+                font=self._font(),
+            )
+        except tk.TclError:
+            pass
 
     def _make_section(
         self,
@@ -3119,130 +3331,207 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
         export: bool = False,
     ):
         """Card with colored header strip + content frame (easier to scan)."""
-        outer = ttk.Frame(parent, style="Card.TFrame")
+        outer = tk.Frame(parent, background=self.UI_BORDER, highlightthickness=0)
+        inner = ttk.Frame(outer, style="Card.TFrame")
+        inner.pack(fill=tk.BOTH, expand=True, padx=1, pady=1)
         header_bg = self.UI_EXPORT_BG if export else self.UI_HEADER_BG
         accent = self.UI_EXPORT_ACCENT if export else self.UI_ACCENT
-        # Colored left bar + header
-        head = tk.Frame(outer, background=header_bg, highlightthickness=0)
+        head = tk.Frame(inner, background=header_bg, highlightthickness=0)
         head.pack(fill=tk.X)
-        bar = tk.Frame(head, background=accent, width=4)
-        bar.pack(side=tk.LEFT, fill=tk.Y)
+        tk.Frame(head, background=accent, width=4).pack(side=tk.LEFT, fill=tk.Y)
         hdr_style = "HeaderExport.TLabel" if export else "Header.TLabel"
-        ttk.Label(head, text=title, style=hdr_style).pack(
-            side=tk.LEFT, fill=tk.X, expand=True
-        )
-        body = ttk.Frame(outer, style="Card.TFrame", padding=(8, 6, 8, 6))
+        ttk.Label(head, text=title, style=hdr_style).pack(side=tk.LEFT, fill=tk.X, expand=True)
+        body = ttk.Frame(inner, style="Card.TFrame", padding=(12, 10, 12, 10))
         body.pack(fill=tk.BOTH, expand=True)
-        # Subtle bottom border via tk frame
-        tk.Frame(outer, background=self.UI_BORDER, height=1).pack(fill=tk.X)
         return outer, body
+
+    def _make_collapsible_section(self, parent, title: str, *, expanded: bool = False):
+        """Like ``_make_section`` but the body can be folded away (saves vertical space).
+
+        Returns ``(outer, body, title_var, set_expanded)``; click the header to toggle.
+        """
+        outer = tk.Frame(parent, background=self.UI_BORDER, highlightthickness=0)
+        inner = ttk.Frame(outer, style="Card.TFrame")
+        inner.pack(fill=tk.BOTH, expand=True, padx=1, pady=1)
+        head = tk.Frame(inner, background=self.UI_HEADER_BG, highlightthickness=0, cursor="hand2")
+        head.pack(fill=tk.X)
+        tk.Frame(head, background=self.UI_ACCENT, width=4).pack(side=tk.LEFT, fill=tk.Y)
+        title_var = tk.StringVar(value=title)
+        lbl = ttk.Label(head, textvariable=title_var, style="Header.TLabel", cursor="hand2")
+        lbl.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        toggle_var = tk.StringVar(value="")
+        tog = ttk.Label(head, textvariable=toggle_var, style="Header.TLabel", cursor="hand2")
+        tog.pack(side=tk.RIGHT)
+        body = ttk.Frame(inner, style="Card.TFrame", padding=(12, 10, 12, 10))
+        state = {"open": False}
+
+        def set_expanded(value: bool) -> None:
+            state["open"] = bool(value)
+            if state["open"]:
+                body.pack(fill=tk.BOTH, expand=True)
+                toggle_var.set("收起 ▴")
+            else:
+                body.pack_forget()
+                toggle_var.set("展开 ▾")
+
+        for w in (head, lbl, tog):
+            w.bind("<Button-1>", lambda e: set_expanded(not state["open"]))
+        set_expanded(expanded)
+        return outer, body, title_var, set_expanded
 
     def _build_ui(self) -> None:
         self._apply_ttk_theme()
-        pad = {"padx": 10, "pady": 5}
-        root = ttk.Frame(self)
-        root.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
 
-        # --- 添加 ---
-        add_outer, add_fr = self._make_section(root, "添加")
+        # --- top bar: title + 设定 ---
+        top = ttk.Frame(self, style="Topbar.TFrame", padding=(16, 10, 12, 8))
+        top.pack(fill=tk.X, side=tk.TOP)
+        ttk.Label(top, text="PDF 工具箱", style="AppTitle.TLabel").pack(side=tk.LEFT)
+        ttk.Label(
+            top,
+            text="图片转 PDF · OCR 翻译 · 视频下载 · 图集下载 · 视频放大",
+            style="AppSub.TLabel",
+        ).pack(side=tk.LEFT, padx=(12, 0), pady=(4, 0))
+        ttk.Button(top, text="⚙ 设定", style="Topbar.TButton", command=self.open_settings).pack(side=tk.RIGHT)
+        tk.Frame(self, background=self.UI_BORDER, height=1).pack(fill=tk.X, side=tk.TOP)
+
+        # --- status bar (packed before the notebook so it always stays visible) ---
+        self.status = tk.StringVar(value="")
+        self._jobs_var = tk.StringVar(value="")
+        status_fr = tk.Frame(self, background=self.UI_HEADER_BG)
+        status_fr.pack(fill=tk.X, side=tk.BOTTOM)
+        tk.Frame(status_fr, background=self.UI_ACCENT, width=4).pack(side=tk.LEFT, fill=tk.Y)
+        ttk.Label(status_fr, textvariable=self._jobs_var, style="StatusJobs.TLabel").pack(side=tk.RIGHT)
+        ttk.Label(status_fr, textvariable=self.status, style="Status.TLabel", anchor=tk.W).pack(
+            side=tk.LEFT, fill=tk.X, expand=True
+        )
+        tk.Frame(self, background=self.UI_BORDER, height=1).pack(fill=tk.X, side=tk.BOTTOM)
+
+        # --- notebook ---
+        nb = ttk.Notebook(self)
+        nb.pack(fill=tk.BOTH, expand=True, padx=8, pady=(6, 6))
+        self._notebook = nb
+        for key in UI_TAB_KEYS:
+            fr = ttk.Frame(nb, style="TFrame")
+            nb.add(fr, text=UI_TAB_TITLES[key])
+            self._tab_frames[key] = fr
+        self._build_pdf_tab(self._tab_frames["pdf"])
+        self._build_ocr_tab(self._tab_frames["ocr"])
+        nb.bind("<<NotebookTabChanged>>", self._on_tab_changed)
+
+        self._setup_file_drop()
+
+    # ---------------------------------------------------------- tab: 图片转 PDF
+    def _build_pdf_tab(self, tab) -> None:
+        pad = {"padx": 10, "pady": (8, 0)}
+        root = ttk.Frame(tab)
+        root.pack(fill=tk.BOTH, expand=True, padx=6, pady=(2, 8))
+
+        # toolbar: add + view + count
+        add_outer, add_fr = self._make_section(root, "添加文件（也可以把图片 / PDF / 文件夹直接拖进来）")
         add_outer.pack(fill=tk.X, **pad)
-        ttk.Button(add_fr, text="添加图片…", command=self.add_images).pack(
-            side=tk.LEFT, padx=(0, 4), pady=2
-        )
-        ttk.Button(add_fr, text="添加 PDF…", command=self.add_pdfs).pack(
-            side=tk.LEFT, padx=4, pady=2
-        )
-        ttk.Button(add_fr, text="添加文件夹…", command=self.add_folder).pack(
-            side=tk.LEFT, padx=4, pady=2
-        )
-        self.include_subfolders_var = tk.BooleanVar(
-            value=get_include_subfolders_config()
-        )
+        ttk.Button(add_fr, text="＋ 添加图片…", command=self.add_images).pack(side=tk.LEFT, padx=(0, 4))
+        ttk.Button(add_fr, text="＋ 添加 PDF…", command=self.add_pdfs).pack(side=tk.LEFT, padx=4)
+        ttk.Button(add_fr, text="＋ 添加文件夹…", command=self.add_folder).pack(side=tk.LEFT, padx=4)
+        self.include_subfolders_var = tk.BooleanVar(value=get_include_subfolders_config())
         ttk.Checkbutton(
             add_fr,
             text="包含子文件夹",
             variable=self.include_subfolders_var,
             command=self._on_include_subfolders_toggle,
-        ).pack(side=tk.LEFT, padx=(8, 4), pady=2)
+        ).pack(side=tk.LEFT, padx=(10, 4))
         self._count_var = tk.StringVar(value="共 0 项")
-        ttk.Label(add_fr, textvariable=self._count_var, style="Card.TLabel").pack(
-            side=tk.RIGHT, padx=(10, 0), pady=2
-        )
-
-        # --- 排序 ---
-        sort_outer, sort_fr = self._make_section(root, "排序")
-        sort_outer.pack(fill=tk.X, **pad)
-        ttk.Button(sort_fr, text="上移", command=lambda: self.move_selected(-1)).pack(
-            side=tk.LEFT, padx=(0, 4), pady=2
-        )
-        ttk.Button(sort_fr, text="下移", command=lambda: self.move_selected(1)).pack(
-            side=tk.LEFT, padx=4, pady=2
-        )
-        self.move_pos_var = tk.StringVar(value="1")
-        self.move_pos_entry = ttk.Entry(sort_fr, width=5, textvariable=self.move_pos_var)
-        self.move_pos_entry.pack(side=tk.LEFT, padx=(10, 2), pady=2)
-        ttk.Button(
-            sort_fr, text="移到第…位", command=self.move_selected_to_position
-        ).pack(side=tk.LEFT, padx=4, pady=2)
-        ttk.Button(sort_fr, text="移除选中", command=self.remove_selected).pack(
-            side=tk.LEFT, padx=4, pady=2
-        )
-        ttk.Button(sort_fr, text="清空列表", command=self.clear_list).pack(
-            side=tk.LEFT, padx=4, pady=2
-        )
-
-        # --- 视图 ---
-        view_outer, view_bar = self._make_section(root, "视图")
-        view_outer.pack(fill=tk.X, **pad)
+        ttk.Label(add_fr, textvariable=self._count_var, style="Count.TLabel").pack(side=tk.RIGHT, padx=(10, 0))
         self.view_mode_var = tk.StringVar(value=self.VIEW_LIST)
         ttk.Radiobutton(
-            view_bar,
-            text="列表",
-            value=self.VIEW_LIST,
-            variable=self.view_mode_var,
+            add_fr, text="缩略图", value=self.VIEW_THUMB, variable=self.view_mode_var,
             command=self._on_view_mode_change,
-        ).pack(side=tk.LEFT, padx=(0, 4), pady=2)
+        ).pack(side=tk.RIGHT, padx=4)
         ttk.Radiobutton(
-            view_bar,
-            text="缩略图",
-            value=self.VIEW_THUMB,
-            variable=self.view_mode_var,
+            add_fr, text="列表", value=self.VIEW_LIST, variable=self.view_mode_var,
             command=self._on_view_mode_change,
-        ).pack(side=tk.LEFT, padx=4, pady=2)
-        ttk.Label(
-            view_bar,
-            text="添加后可随时切换；缩略图支持多选后移除/移位。",
-            style="Muted.TLabel",
-        ).pack(side=tk.LEFT, padx=10, pady=2)
+        ).pack(side=tk.RIGHT, padx=4)
+        ttk.Label(add_fr, text="视图：", style="Card.TLabel").pack(side=tk.RIGHT, padx=(10, 0))
 
-        # --- 内容区（列表 / 缩略图）---
-        list_outer, list_body = self._make_section(root, "文件列表")
-        list_outer.pack(fill=tk.BOTH, expand=True, **pad)
+        body = ttk.Frame(root)
+        body.pack(fill=tk.BOTH, expand=True, **pad)
+
+        # --- right sidebar: 排序 + 导出 ---
+        side = ttk.Frame(body, width=270)
+        side.pack(side=tk.RIGHT, fill=tk.Y, padx=(10, 0))
+
+        sort_outer, sort_fr = self._make_section(side, "排序")
+        sort_outer.pack(fill=tk.X)
+        sort_fr.columnconfigure(0, weight=1, uniform="s")
+        sort_fr.columnconfigure(1, weight=1, uniform="s")
+        ttk.Button(sort_fr, text="▲ 上移", command=lambda: self.move_selected(-1)).grid(
+            row=0, column=0, sticky="ew", padx=(0, 3), pady=2
+        )
+        ttk.Button(sort_fr, text="▼ 下移", command=lambda: self.move_selected(1)).grid(
+            row=0, column=1, sticky="ew", padx=(3, 0), pady=2
+        )
+        self.move_pos_var = tk.StringVar(value="1")
+        self.move_pos_entry = ttk.Entry(sort_fr, width=6, textvariable=self.move_pos_var, justify=tk.CENTER)
+        self.move_pos_entry.grid(row=1, column=0, sticky="ew", padx=(0, 3), pady=2)
+        ttk.Button(sort_fr, text="移到第…位", command=self.move_selected_to_position).grid(
+            row=1, column=1, sticky="ew", padx=(3, 0), pady=2
+        )
+        ttk.Button(sort_fr, text="移除选中", command=self.remove_selected).grid(
+            row=2, column=0, sticky="ew", padx=(0, 3), pady=2
+        )
+        ttk.Button(sort_fr, text="清空列表", command=self.clear_list).grid(
+            row=2, column=1, sticky="ew", padx=(3, 0), pady=2
+        )
+        ttk.Label(
+            sort_fr, text="双击条目可输入新位置；支持 Ctrl / Shift 多选。",
+            style="Muted.TLabel", wraplength=230, justify=tk.LEFT,
+        ).grid(row=3, column=0, columnspan=2, sticky="w", pady=(4, 0))
+
+        export_outer, export_fr = self._make_section(side, "导出 PDF", export=True)
+        export_outer.pack(fill=tk.X, pady=(8, 0))
+        self._export_btn = ttk.Button(
+            export_fr, text="生成 PDF…", command=self.export_pdf, style="Primary.TButton"
+        )
+        self._export_btn.pack(fill=tk.X, pady=(0, 8))
+        self.direct_export_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(
+            export_fr, text="直接导出到默认文件夹", variable=self.direct_export_var
+        ).pack(anchor=tk.W, pady=1)
+        self.translate_then_export_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(
+            export_fr, text="先本地翻译再导出（EN→ZH）", variable=self.translate_then_export_var
+        ).pack(anchor=tk.W, pady=1)
+        cancel = ttk.Button(export_fr, text="取消当前任务", command=self.cancel_export, state=tk.DISABLED)
+        cancel.pack(fill=tk.X, pady=(6, 0))
+        self._cancel_btns.append(cancel)
+        self._cancel_btn = cancel
+        ttk.Label(export_fr, text="默认导出文件夹：", style="Muted.TLabel").pack(anchor=tk.W, pady=(8, 0))
+        self.output_dir_label_var = tk.StringVar(value="")
+        ttk.Label(
+            export_fr, textvariable=self.output_dir_label_var, style="Card.TLabel",
+            wraplength=230, justify=tk.LEFT,
+        ).pack(anchor=tk.W, fill=tk.X)
+        dir_btns = ttk.Frame(export_fr, style="Card.TFrame")
+        dir_btns.pack(fill=tk.X, pady=(4, 0))
+        ttk.Button(dir_btns, text="更改…", command=self.set_default_output_folder).pack(side=tk.LEFT)
+        ttk.Button(dir_btns, text="打开", command=self.open_output_folder).pack(side=tk.LEFT, padx=(6, 0))
+
+
+        # --- file list / thumbnails ---
+        list_outer, list_body = self._make_section(body, "文件列表（顺序 = PDF 页序）")
+        list_outer.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         ttk.Label(
             list_body,
-            text="可将图片 / PDF / 文件夹拖放到下方列表（子文件夹随「包含子文件夹」）",
+            text="图片各占一页（JPEG 尽量原样嵌入），PDF 直接合并页。OCR / 翻译在「OCR 翻译」标签页。",
             style="Muted.TLabel",
-        ).pack(fill=tk.X, pady=(0, 4))
+        ).pack(side=tk.BOTTOM, anchor=tk.W, pady=(6, 0))
         self._view_container = ttk.Frame(list_body, style="Card.TFrame")
         self._view_container.pack(fill=tk.BOTH, expand=True)
 
         self._list_frame = ttk.Frame(self._view_container, style="Card.TFrame")
-        self.listbox = tk.Listbox(
-            self._list_frame,
-            selectmode=tk.EXTENDED,
-            activestyle="dotbox",
-            background="#ffffff",
-            foreground="#1f2933",
-            selectbackground="#4a7fd4",
-            selectforeground="#ffffff",
-            highlightthickness=1,
-            highlightbackground=self.UI_BORDER,
-            relief=tk.FLAT,
-            borderwidth=0,
-        )
-        list_scroll = ttk.Scrollbar(
-            self._list_frame, orient=tk.VERTICAL, command=self.listbox.yview
-        )
+        self.listbox = tk.Listbox(self._list_frame, selectmode=tk.EXTENDED)
+        self.style_listbox(self.listbox)
+        self.listbox.configure(activestyle="dotbox")
+        list_scroll = ttk.Scrollbar(self._list_frame, orient=tk.VERTICAL, command=self.listbox.yview)
         self.listbox.configure(yscrollcommand=list_scroll.set)
         self.listbox.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         list_scroll.pack(side=tk.RIGHT, fill=tk.Y)
@@ -3251,28 +3540,21 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
         self._thumb_outer = ttk.Frame(self._view_container, style="Card.TFrame")
         self._thumb_canvas = tk.Canvas(
-            self._thumb_outer,
-            highlightthickness=0,
-            background="#eef2f7",
+            self._thumb_outer, highlightthickness=0, background=self.UI_THUMB_BG
         )
         self._thumb_scroll = ttk.Scrollbar(
             self._thumb_outer, orient=tk.VERTICAL, command=self._thumb_canvas.yview
         )
-        self._thumb_inner = ttk.Frame(self._thumb_canvas, style="Card.TFrame")
+        self._thumb_inner = tk.Frame(self._thumb_canvas, background=self.UI_THUMB_BG)
         self._thumb_inner.bind(
             "<Configure>",
-            lambda e: self._thumb_canvas.configure(
-                scrollregion=self._thumb_canvas.bbox("all")
-            ),
+            lambda e: self._thumb_canvas.configure(scrollregion=self._thumb_canvas.bbox("all")),
         )
-        self._thumb_window = self._thumb_canvas.create_window(
-            (0, 0), window=self._thumb_inner, anchor="nw"
-        )
+        self._thumb_window = self._thumb_canvas.create_window((0, 0), window=self._thumb_inner, anchor="nw")
         self._thumb_canvas.configure(yscrollcommand=self._thumb_scroll.set)
         self._thumb_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         self._thumb_scroll.pack(side=tk.RIGHT, fill=tk.Y)
         self._thumb_canvas.bind("<Configure>", self._on_thumb_canvas_configure)
-        # Mouse wheel (Windows / macOS / Linux)
         self._thumb_canvas.bind("<Enter>", self._bind_thumb_wheel)
         self._thumb_canvas.bind("<Leave>", self._unbind_thumb_wheel)
         self._thumb_inner.bind("<Enter>", self._bind_thumb_wheel)
@@ -3280,196 +3562,354 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
         self._show_list_view()
 
-        self._setup_file_drop()
+    # ---------------------------------------------------------- tab: OCR 翻译
+    def _build_ocr_tab(self, tab) -> None:
+        pad = {"padx": 10, "pady": (8, 0)}
+        root = ttk.Frame(tab)
+        root.pack(fill=tk.BOTH, expand=True, padx=6, pady=(2, 8))
 
-        # --- 设定 ---
-        settings_outer, settings_fr = self._make_section(root, "设定")
-        settings_outer.pack(fill=tk.X, **pad)
-        ttk.Label(settings_fr, text="默认导出目录：", style="Card.TLabel").pack(
-            side=tk.LEFT, padx=(0, 0), pady=2
-        )
-        self.output_dir_label_var = tk.StringVar(value="")
+        src_outer, src_fr = self._make_section(root, "要处理的文件")
+        src_outer.pack(fill=tk.X, **pad)
         ttk.Label(
-            settings_fr,
-            textvariable=self.output_dir_label_var,
-            style="Muted.TLabel",
-        ).pack(side=tk.LEFT, fill=tk.X, expand=True, pady=2)
-        ttk.Button(
-            settings_fr,
-            text="设定默认导出文件夹…",
-            command=self.set_default_output_folder,
-        ).pack(side=tk.LEFT, padx=4, pady=2)
-        ttk.Button(
-            settings_fr, text="下载视频…", command=self.open_video_download
-        ).pack(side=tk.LEFT, padx=4, pady=2)
-        ttk.Button(
-            settings_fr, text="下载图集…", command=self.open_gallery_download
-        ).pack(side=tk.LEFT, padx=4, pady=2)
-        ttk.Button(
-            settings_fr, text="视频放大…", command=self.open_video_upscale
-        ).pack(side=tk.LEFT, padx=4, pady=2)
-        ttk.Button(
-            settings_fr, text="创建桌面快捷方式", command=self.create_shortcut
-        ).pack(side=tk.LEFT, padx=(4, 0), pady=2)
+            src_fr, text="使用「图片转 PDF」标签页里的文件列表：", style="Card.TLabel"
+        ).pack(side=tk.LEFT)
+        ttk.Label(src_fr, textvariable=self._count_var, style="Count.TLabel").pack(side=tk.LEFT, padx=(4, 0))
+        ttk.Button(src_fr, text="去管理文件列表 →", command=lambda: self.select_tab("pdf")).pack(side=tk.RIGHT)
+        ttk.Button(src_fr, text="＋ 添加文件夹…", command=self.add_folder).pack(side=tk.RIGHT, padx=6)
 
-        # --- 翻译 ---
-        tr_outer, tr_fr = self._make_section(root, "翻译")
-        tr_outer.pack(fill=tk.X, **pad)
-        tr_row1 = ttk.Frame(tr_fr, style="Card.TFrame")
-        tr_row1.pack(fill=tk.X)
-        ttk.Label(tr_row1, text="Ollama 模型：", style="Card.TLabel").pack(
-            side=tk.LEFT, padx=(0, 0), pady=2
-        )
+        set_outer, set_fr = self._make_section(root, "OCR 与翻译设定")
+        set_outer.pack(fill=tk.X, **pad)
+        set_fr.columnconfigure(2, weight=1)
+        ttk.Label(set_fr, text="Ollama 模型：", style="Card.TLabel").grid(row=0, column=0, sticky="w", pady=3)
         self.ollama_model_var = tk.StringVar(value=resolve_ollama_model_choice())
         self._ollama_model_combo = ttk.Combobox(
-            tr_row1,
-            textvariable=self.ollama_model_var,
-            width=28,
-            state="readonly",
+            set_fr, textvariable=self.ollama_model_var, width=30, state="readonly"
         )
-        self._ollama_model_combo.pack(side=tk.LEFT, padx=(0, 4), pady=2)
-        self._ollama_model_combo.bind(
-            "<<ComboboxSelected>>", self._on_ollama_model_selected
+        self._ollama_model_combo.grid(row=0, column=1, sticky="w", pady=3)
+        self._ollama_model_combo.bind("<<ComboboxSelected>>", self._on_ollama_model_selected)
+        ttk.Button(set_fr, text="刷新模型列表", command=self._refresh_ollama_model_combo_async).grid(
+            row=0, column=2, sticky="w", padx=8, pady=3
         )
-        ttk.Button(
-            tr_row1, text="刷新模型列表", command=self._refresh_ollama_model_combo_async
-        ).pack(side=tk.LEFT, padx=2, pady=2)
-        ttk.Label(tr_row1, text="OCR：", style="Card.TLabel").pack(
-            side=tk.LEFT, padx=(12, 0), pady=2
-        )
+        ttk.Label(set_fr, text="OCR 引擎：", style="Card.TLabel").grid(row=1, column=0, sticky="w", pady=3)
         self.ocr_engine_var = tk.StringVar(value=resolve_ocr_engine_choice())
         self._ocr_engine_combo = ttk.Combobox(
-            tr_row1,
-            textvariable=self.ocr_engine_var,
-            values=["paddle", "easyocr"],
-            width=10,
-            state="readonly",
+            set_fr, textvariable=self.ocr_engine_var, values=["paddle", "easyocr"], width=12, state="readonly"
         )
-        self._ocr_engine_combo.pack(side=tk.LEFT, padx=(0, 4), pady=2)
-        self._ocr_engine_combo.bind(
-            "<<ComboboxSelected>>", self._on_ocr_engine_selected
+        self._ocr_engine_combo.grid(row=1, column=1, sticky="w", pady=3)
+        self._ocr_engine_combo.bind("<<ComboboxSelected>>", self._on_ocr_engine_selected)
+        ttk.Label(set_fr, text="默认 paddle，失败时自动回退 easyocr", style="Muted.TLabel").grid(
+            row=1, column=2, sticky="w", padx=8, pady=3
         )
-        ttk.Label(
-            tr_row1,
-            text="（默认 paddle，失败回退 easyocr）",
-            style="Muted.TLabel",
-        ).pack(side=tk.LEFT, padx=6, pady=2)
-
-        tr_row2 = ttk.Frame(tr_fr, style="Card.TFrame")
-        tr_row2.pack(fill=tk.X, pady=(4, 0))
-        self.ocr_downscale_var = tk.BooleanVar(
-            value=get_ocr_downscale_enabled_config()
-        )
+        ds_row = ttk.Frame(set_fr, style="Card.TFrame")
+        ds_row.grid(row=2, column=0, columnspan=3, sticky="w", pady=3)
+        self.ocr_downscale_var = tk.BooleanVar(value=get_ocr_downscale_enabled_config())
         ttk.Checkbutton(
-            tr_row2,
-            text="OCR降采样",
-            variable=self.ocr_downscale_var,
+            ds_row, text="OCR 前降采样，最长边：", variable=self.ocr_downscale_var,
             command=self._on_ocr_downscale_toggle,
-        ).pack(side=tk.LEFT, padx=(0, 4), pady=2)
-        ttk.Label(tr_row2, text="最长边：", style="Card.TLabel").pack(
-            side=tk.LEFT, padx=(8, 0), pady=2
-        )
-        self.ocr_downscale_max_var = tk.StringVar(
-            value=str(get_ocr_downscale_max_long_side_config())
-        )
-        self._ocr_downscale_entry = ttk.Entry(
-            tr_row2, width=7, textvariable=self.ocr_downscale_max_var
-        )
-        self._ocr_downscale_entry.pack(side=tk.LEFT, padx=(0, 4), pady=2)
-        self._ocr_downscale_entry.bind(
-            "<FocusOut>", self._on_ocr_downscale_max_commit
-        )
-        self._ocr_downscale_entry.bind(
-            "<Return>", self._on_ocr_downscale_max_commit
-        )
-        ttk.Label(
-            tr_row2,
-            text="（默认关；开启后 OCR 前缩小到最长边，默认 1600）",
-            style="Muted.TLabel",
-        ).pack(side=tk.LEFT, padx=6, pady=2)
+        ).pack(side=tk.LEFT)
+        self.ocr_downscale_max_var = tk.StringVar(value=str(get_ocr_downscale_max_long_side_config()))
+        self._ocr_downscale_entry = ttk.Entry(ds_row, width=7, textvariable=self.ocr_downscale_max_var)
+        self._ocr_downscale_entry.pack(side=tk.LEFT, padx=(4, 4))
+        self._ocr_downscale_entry.bind("<FocusOut>", self._on_ocr_downscale_max_commit)
+        self._ocr_downscale_entry.bind("<Return>", self._on_ocr_downscale_max_commit)
+        ttk.Label(ds_row, text="像素（默认关；大图 OCR 更快，默认 1600）", style="Muted.TLabel").pack(side=tk.LEFT)
         self._sync_ocr_downscale_entry_state()
 
-        # --- 导出 ---
-        export_outer, export_fr = self._make_section(root, "导出", export=True)
-        export_outer.pack(fill=tk.X, **pad)
-        self._export_btn = ttk.Button(
-            export_fr, text="生成 PDF…", command=self.export_pdf
-        )
-        self._export_btn.pack(side=tk.LEFT, padx=(0, 4), pady=2)
-        self.direct_export_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(
-            export_fr,
-            text="直接导出到默认文件夹",
-            variable=self.direct_export_var,
-        ).pack(side=tk.LEFT, padx=6, pady=2)
-        self.translate_then_export_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(
-            export_fr,
-            text="本地翻译后导出",
-            variable=self.translate_then_export_var,
-        ).pack(side=tk.LEFT, padx=4, pady=2)
+        act_outer, act_fr = self._make_section(root, "一键翻译并导出", export=True)
+        act_outer.pack(fill=tk.X, **pad)
         self._translate_export_btn = ttk.Button(
-            export_fr, text="本地翻译后导出…", command=self.export_pdf_translated
+            act_fr, text="本地翻译后导出 PDF…", command=self.export_pdf_translated, style="Primary.TButton"
         )
-        self._translate_export_btn.pack(side=tk.LEFT, padx=4, pady=2)
-        self._ocr_export_btn = ttk.Button(
-            export_fr,
-            text="导出英文OCR文本",
-            command=self.export_ocr_english_txt,
+        self._translate_export_btn.pack(side=tk.LEFT)
+        ttk.Label(
+            act_fr,
+            text="OCR 识别英文 → Ollama 翻译成中文 → 写入 translated_zh/（不覆盖原图，跳过 PDF/GIF）→ 生成 PDF",
+            style="Muted.TLabel", wraplength=560, justify=tk.LEFT,
+        ).pack(side=tk.LEFT, padx=(12, 0), fill=tk.X, expand=True)
+
+        step_outer, step_fr = self._make_section(root, "分步处理（可以在中间手动修改或用外部工具翻译）")
+        step_outer.pack(fill=tk.X, **pad)
+        steps = ttk.Frame(step_fr, style="Card.TFrame")
+        steps.pack(fill=tk.X)
+        for c in range(3):
+            steps.columnconfigure(c, weight=1, uniform="step")
+        self._ocr_export_btn = ttk.Button(steps, text="① 导出英文 OCR 文本", command=self.export_ocr_english_txt)
+        self._ocr_export_btn.grid(row=0, column=0, sticky="ew", padx=(0, 4))
+        self._ocr_translate_btn = ttk.Button(steps, text="② 本地翻译 OCR 文本", command=self.translate_ocr_english_txt)
+        self._ocr_translate_btn.grid(row=0, column=1, sticky="ew", padx=4)
+        self._ocr_import_btn = ttk.Button(steps, text="③ 导入译文并生成图 / PDF", command=self.import_translated_txt)
+        self._ocr_import_btn.grid(row=0, column=2, sticky="ew", padx=(4, 0))
+        ttk.Label(
+            step_fr,
+            text="TXT 里每页以 ===PAGE NNN=== 分隔；第 ② 步也可以换成任意外部翻译，再在第 ③ 步导入。",
+            style="Muted.TLabel", wraplength=900, justify=tk.LEFT,
+        ).pack(anchor=tk.W, pady=(8, 0))
+        cancel = ttk.Button(step_fr, text="取消当前任务", command=self.cancel_export, state=tk.DISABLED)
+        cancel.pack(anchor=tk.W, pady=(8, 0))
+        self._cancel_btns.append(cancel)
+
+    # ---------------------------------------------------------- tabs: plumbing
+    PANEL_CLASSES = {"video": "VideoDownloadPanel", "gallery": "GalleryDownloadPanel", "upscale": "VideoUpscalePanel"}
+
+    def _current_tab_key(self) -> str:
+        nb = self._notebook
+        if nb is None:
+            return "pdf"
+        try:
+            cur = nb.select()
+        except tk.TclError:
+            return "pdf"
+        for key, fr in self._tab_frames.items():
+            if str(fr) == str(cur):
+                return key
+        return "pdf"
+
+    def select_tab(self, key: str) -> None:
+        if self._notebook is None or key not in self._tab_frames:
+            return
+        try:
+            self._notebook.select(self._tab_frames[key])
+        except tk.TclError:
+            return
+        # <<NotebookTabChanged>> does not fire when the tab is already selected.
+        self._on_tab_changed()
+
+    def _on_tab_changed(self, _event=None) -> None:
+        key = self._current_tab_key()
+        if key in self.PANEL_CLASSES:
+            panel = self._ensure_panel(key)
+            if panel is not None:
+                panel.on_shown()
+        try:
+            set_ui_last_tab_config(key)
+        except Exception:
+            pass
+
+    def _ensure_panel(self, key: str) -> Optional["ToolPanel"]:
+        """Build a tool tab on first use (keeps startup fast; no install prompts until opened)."""
+        panel = self._panels.get(key)
+        if panel is not None:
+            return panel
+        tab = self._tab_frames.get(key)
+        if tab is None:
+            return None
+        cls = globals()[self.PANEL_CLASSES[key]]
+        try:
+            panel = cls(tab, self)
+        except Exception as e:
+            traceback.print_exc()
+            for child in tab.winfo_children():
+                child.destroy()
+            ttk.Label(
+                tab, text=f"无法打开「{UI_TAB_TITLES[key]}」：{type(e).__name__}: {e}",
+                wraplength=800, justify=tk.LEFT,
+            ).pack(padx=20, pady=20, anchor=tk.W)
+            self._set_status(f"无法打开「{UI_TAB_TITLES[key]}」：{e}")
+            return None
+        panel.pack(fill=tk.BOTH, expand=True)
+        self._panels[key] = panel
+        if key == "upscale":
+            self._register_extra_drop_targets(panel.drop_targets())
+        return panel
+
+    # cookies views shared by 视频下载 / 图集下载
+    def register_cookies_view(self, view) -> None:
+        self._cookies_views.append(view)
+
+    def refresh_cookies_views(self) -> None:
+        alive = []
+        for v in self._cookies_views:
+            try:
+                if v.winfo_exists():
+                    v.refresh()
+                    alive.append(v)
+            except tk.TclError:
+                continue
+        self._cookies_views = alive
+
+    def _running_jobs(self) -> List[str]:
+        jobs: List[str] = []
+        if self._exporting:
+            where = UI_TAB_TITLES.get(self._job_tab or "pdf", "导出")
+            jobs.append(f"{where}：处理中")
+        for key in UI_TAB_KEYS:
+            panel = self._panels.get(key)
+            if panel is not None and panel.is_busy():
+                jobs.append(panel.job_summary() or f"{UI_TAB_TITLES[key]}：运行中")
+        return jobs
+
+    def _refresh_jobs_indicator(self) -> None:
+        """Status bar (right) + tab titles show which tabs still have jobs running."""
+        if self._closing:
+            return
+        try:
+            jobs = self._running_jobs()
+            if self._jobs_var is not None:
+                self._jobs_var.set(("● " + "   ● ".join(jobs)) if jobs else "")
+            nb = self._notebook
+            if nb is not None:
+                for key, fr in self._tab_frames.items():
+                    panel = self._panels.get(key)
+                    busy = (panel is not None and panel.is_busy()) or (
+                        self._exporting and key == (self._job_tab or "pdf")
+                    )
+                    title = UI_TAB_TITLES[key] + ("  ●" if busy else "")
+                    if nb.tab(fr, "text") != title:
+                        nb.tab(fr, text=title)
+        except tk.TclError:
+            return
+        except Exception:
+            traceback.print_exc()
+        try:
+            self.after(800, self._refresh_jobs_indicator)
+        except tk.TclError:
+            pass
+
+    # ---------------------------------------------------------- window state
+    def _restore_window_geometry(self) -> None:
+        geom, zoomed = get_ui_window_config()
+        try:
+            sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+        except tk.TclError:
+            sw, sh = 1920, 1080
+        fixed = clamp_geometry(geom, sw, sh) if geom else None
+        self.geometry(fixed or f"{min(1180, sw)}x{min(800, max(640, sh - 80))}")
+        if zoomed and sys.platform == "win32":
+            try:
+                self.state("zoomed")
+            except tk.TclError:
+                pass
+
+    def _save_window_state(self) -> None:
+        try:
+            zoomed = self.state() == "zoomed"
+            geom = None if zoomed else self.wm_geometry()
+            set_ui_window_config(geom, zoomed)
+            set_ui_last_tab_config(self._current_tab_key())
+        except Exception:
+            traceback.print_exc()
+
+    def _on_app_close(self) -> None:
+        jobs = self._running_jobs()
+        if jobs:
+            if not messagebox.askyesno(
+                "仍有任务在运行",
+                "以下任务还没完成：\n\n" + "\n".join(f"• {j}" for j in jobs)
+                + "\n\n退出会取消这些任务（视频放大下次可从已完成的分段继续）。确定退出吗？",
+                parent=self,
+            ):
+                return
+        self._closing = True
+        self._save_window_state()
+        if self._exporting:
+            self._cancel_event.set()
+        for panel in list(self._panels.values()):
+            try:
+                panel.shutdown()
+            except Exception:
+                traceback.print_exc()
+        # give cancel threads (taskkill) a moment without freezing forever
+        deadline = time.monotonic() + 3.0
+        for t in threading.enumerate():
+            if t.name.endswith("-cancel") and t.is_alive():
+                t.join(timeout=max(0.0, deadline - time.monotonic()))
+        self.destroy()
+
+    # ---------------------------------------------------------- 设定 (global settings)
+    def open_output_folder(self) -> None:
+        try:
+            self.output_dir.mkdir(parents=True, exist_ok=True)
+            open_folder_in_explorer(self.output_dir)
+        except Exception as e:
+            messagebox.showerror("打开失败", str(e), parent=self)
+
+    def open_settings(self) -> None:
+        win = self._settings_win
+        if win is not None:
+            try:
+                if win.winfo_exists():
+                    win.deiconify()
+                    win.lift()
+                    win.focus_set()
+                    return
+            except tk.TclError:
+                pass
+        import video_dl
+
+        win = tk.Toplevel(self)
+        self._settings_win = win
+        win.title("设定")
+        win.transient(self)
+        win.configure(background=self.UI_BG)
+        win.resizable(False, False)
+        root = ttk.Frame(win, padding=(8, 8, 8, 8))
+        root.pack(fill=tk.BOTH, expand=True)
+        pad = {"padx": 6, "pady": (6, 0)}
+
+        out_outer, out_fr = self._make_section(root, "默认导出文件夹（生成 PDF / 翻译结果）")
+        out_outer.pack(fill=tk.X, **pad)
+        ttk.Label(out_fr, textvariable=self.output_dir_label_var, style="Card.TLabel", wraplength=480).pack(
+            side=tk.LEFT, fill=tk.X, expand=True
         )
-        self._ocr_export_btn.pack(side=tk.LEFT, padx=4, pady=2)
-        self._ocr_translate_btn = ttk.Button(
-            export_fr,
-            text="本地翻译OCR文本",
-            command=self.translate_ocr_english_txt,
-        )
-        self._ocr_translate_btn.pack(side=tk.LEFT, padx=4, pady=2)
-        self._ocr_import_btn = ttk.Button(
-            export_fr,
-            text="导入译文并生成图/PDF",
-            command=self.import_translated_txt,
-        )
-        self._ocr_import_btn.pack(side=tk.LEFT, padx=4, pady=2)
-        self._cancel_btn = ttk.Button(
-            export_fr, text="取消", command=self.cancel_export, state=tk.DISABLED
-        )
-        self._cancel_btn.pack(side=tk.LEFT, padx=4, pady=2)
-        ttk.Button(export_fr, text="退出", command=self.destroy).pack(
-            side=tk.RIGHT, padx=(4, 0), pady=2
+        ttk.Button(out_fr, text="打开", command=self.open_output_folder).pack(side=tk.RIGHT, padx=(6, 0))
+        ttk.Button(out_fr, text="更改…", command=self.set_default_output_folder).pack(side=tk.RIGHT)
+
+        ck_outer, ck_fr = self._make_section(root, "Cookies 文件夹（视频下载 / 图集下载共用）")
+        ck_outer.pack(fill=tk.X, **pad)
+        ck_dir = video_dl.tool_cookies_dir()
+        ttk.Label(ck_fr, text=str(ck_dir), style="Card.TLabel", wraplength=480).pack(side=tk.LEFT, fill=tk.X, expand=True)
+
+        def _open_ck() -> None:
+            try:
+                ck_dir.mkdir(parents=True, exist_ok=True)
+                open_folder_in_explorer(ck_dir)
+            except Exception as e:
+                messagebox.showerror("打开失败", str(e), parent=win)
+
+        ttk.Button(ck_fr, text="打开", command=_open_ck).pack(side=tk.RIGHT, padx=(6, 0))
+        ttk.Button(ck_fr, text="管理 Cookies…", command=lambda: (self.select_tab("video"), win.destroy())).pack(
+            side=tk.RIGHT
         )
 
-        # Compact hint under export (was separate LabelFrame)
-        hint = tk.Frame(root, background=self.UI_HINT_BG)
-        hint.pack(fill=tk.X, padx=10, pady=(0, 4))
-        ttk.Label(
-            hint,
-            text="多页 PDF：列表顺序 = 页序。图片各占一页（JPEG 尽量原样嵌入）；"
-            "PDF 直接合并页。翻译后写入 translated_zh/（不覆盖原图），跳过 PDF/GIF。"
-            "也可「导出英文OCR文本」→「本地翻译OCR文本」（或外部翻译）→「导入译文并生成图/PDF」（===PAGE NNN===）。",
-            style="Hint.TLabel",
-            wraplength=980,
-            justify=tk.LEFT,
-        ).pack(anchor=tk.W, padx=10, pady=6)
+        look_outer, look_fr = self._make_section(root, "外观（重新打开程序后生效）")
+        look_outer.pack(fill=tk.X, **pad)
+        theme_var = tk.StringVar(value=get_ui_theme_config())
+        size_var = tk.StringVar(value=get_ui_font_size_config())
+        r1 = ttk.Frame(look_fr, style="Card.TFrame")
+        r1.pack(fill=tk.X)
+        ttk.Label(r1, text="主题：", style="Card.TLabel", width=6).pack(side=tk.LEFT)
+        for val, lab in (("light", "浅色"), ("dark", "深色")):
+            ttk.Radiobutton(
+                r1, text=lab, value=val, variable=theme_var,
+                command=lambda: set_ui_theme_config(theme_var.get()),
+            ).pack(side=tk.LEFT, padx=(0, 12))
+        r2 = ttk.Frame(look_fr, style="Card.TFrame")
+        r2.pack(fill=tk.X, pady=(6, 0))
+        ttk.Label(r2, text="字号：", style="Card.TLabel", width=6).pack(side=tk.LEFT)
+        for val, lab in (("normal", "标准"), ("large", "大")):
+            ttk.Radiobutton(
+                r2, text=lab, value=val, variable=size_var,
+                command=lambda: set_ui_font_size_config(size_var.get()),
+            ).pack(side=tk.LEFT, padx=(0, 12))
 
-        self.status = tk.StringVar(value="")
-        status_fr = tk.Frame(self, background=self.UI_HEADER_BG)
-        status_fr.pack(fill=tk.X, side=tk.BOTTOM)
-        tk.Frame(status_fr, background=self.UI_ACCENT, width=4).pack(
-            side=tk.LEFT, fill=tk.Y
-        )
+        misc_outer, misc_fr = self._make_section(root, "其他")
+        misc_outer.pack(fill=tk.X, **pad)
+        ttk.Button(misc_fr, text="创建桌面快捷方式", command=self.create_shortcut).pack(side=tk.LEFT)
         ttk.Label(
-            status_fr,
-            text="状态",
-            style="Header.TLabel",
-        ).pack(side=tk.LEFT, padx=(4, 6))
-        ttk.Label(
-            status_fr,
-            textvariable=self.status,
-            relief=tk.FLAT,
-            anchor=tk.W,
-            padding=(6, 6),
-            background=self.UI_BG,
-        ).pack(side=tk.LEFT, fill=tk.X, expand=True)
+            misc_fr, text=f"配置文件：{config_path()}", style="Muted.TLabel", wraplength=360
+        ).pack(side=tk.LEFT, padx=(12, 0))
+
+        btns = ttk.Frame(root)
+        btns.pack(fill=tk.X, padx=6, pady=(10, 2))
+        ttk.Button(btns, text="关闭", command=win.destroy, style="Primary.TButton").pack(side=tk.RIGHT)
+        win.bind("<Escape>", lambda e: win.destroy())
+        win.update_idletasks()
+        try:
+            x = self.winfo_rootx() + max(0, (self.winfo_width() - win.winfo_reqwidth()) // 2)
+            y = self.winfo_rooty() + max(0, (self.winfo_height() - win.winfo_reqheight()) // 3)
+            win.geometry(f"+{x}+{y}")
+        except tk.TclError:
+            pass
 
     def _update_count_label(self) -> None:
         if self._count_var is None:
@@ -3663,15 +4103,15 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._ensure_placeholders()
         assert self._placeholder_photo is not None
         for i, path in enumerate(self.paths):
-            cell = ttk.Frame(self._thumb_inner, padding=4)
-            border = tk.Frame(cell, bd=2, relief=tk.GROOVE, background="#e8e8e8")
+            cell = tk.Frame(self._thumb_inner, background=self.UI_THUMB_BG, padx=4, pady=4)
+            border = tk.Frame(cell, bd=2, relief=tk.GROOVE, background=self.UI_THUMB_CELL)
             border.pack(fill=tk.BOTH, expand=True)
             img_lbl = tk.Label(
                 border,
                 image=self._placeholder_photo
                 if not is_pdf(path)
                 else self._pdf_placeholder_photo,
-                background="#f0f0f0",
+                background=self.UI_THUMB_IMG,
                 width=self.THUMB_PX,
                 height=self.THUMB_PX,
             )
@@ -3686,8 +4126,9 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 text=caption,
                 wraplength=self.THUMB_PX + 8,
                 justify=tk.CENTER,
-                background="#e8e8e8",
-                font=("TkDefaultFont", 8),
+                background=self.UI_THUMB_CELL,
+                foreground=self.UI_TEXT,
+                font=self._font(-2),
             )
             cap_lbl.pack(fill=tk.X, padx=2, pady=(0, 2))
             for w in (cell, border, img_lbl, cap_lbl):
@@ -3728,11 +4169,11 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
             border: tk.Frame = info["border"]
             cap: tk.Label = info["cap_lbl"]
             if idx in self._selected:
-                border.configure(background="#3a7cff", bd=3, relief=tk.SOLID)
-                cap.configure(background="#3a7cff", foreground="white")
+                border.configure(background=self.UI_SELECT, bd=3, relief=tk.SOLID)
+                cap.configure(background=self.UI_SELECT, foreground="#ffffff")
             else:
-                border.configure(background="#e8e8e8", bd=2, relief=tk.GROOVE)
-                cap.configure(background="#e8e8e8", foreground="black")
+                border.configure(background=self.UI_THUMB_CELL, bd=2, relief=tk.GROOVE)
+                cap.configure(background=self.UI_THUMB_CELL, foreground=self.UI_TEXT)
 
     def _on_thumb_click(self, event, idx: int) -> None:
         if self._exporting:
@@ -3951,9 +4392,11 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 log_drop_exception("tkdnd_drop")
             return "copy"
 
+        self._tkdnd_on_drop = on_drop
         targets = []
         for w in (
             self,
+            self._notebook,
             getattr(self, "_view_container", None),
             getattr(self, "_list_frame", None),
             self.listbox,
@@ -3983,7 +4426,7 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
     def _safe_add_dropped_paths(self, dropped) -> None:
         """Tk-thread wrapper: never let drop handling kill the process."""
         try:
-            self.add_dropped_paths(dropped)
+            self.route_dropped_paths(dropped)
         except Exception:
             log_drop_exception("add_dropped_paths")
             try:
@@ -3992,6 +4435,60 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
                 )
             except Exception:
                 pass
+
+    def route_dropped_paths(self, dropped) -> str:
+        """Send a drop to the right tab. Returns the tab key that handled it.
+
+        「视频放大」tab → video files / folders go to the upscale list.
+        「图片转 PDF」/「OCR 翻译」→ image / PDF list (unchanged behaviour).
+        Other tabs: drops made only of videos open「视频放大」, anything else
+        switches to「图片转 PDF」.
+        """
+        key = self._current_tab_key()
+        paths: List[Path] = []
+        for raw in dropped or ():
+            try:
+                paths.append(Path(decode_drop_path(raw)))
+            except Exception:
+                continue
+        try:
+            import video_upscale as _vu
+
+            is_video = _vu.is_video_file
+        except Exception:
+            is_video = lambda p: False  # noqa: E731
+        only_videos = bool(paths) and all(p.is_file() and is_video(p) for p in paths)
+        if key == "upscale" or (key in ("video", "gallery") and only_videos):
+            if key != "upscale":
+                self.select_tab("upscale")
+            panel = self._ensure_panel("upscale")
+            if panel is not None:
+                n = panel.add_dropped(paths)
+                self._set_status(
+                    f"拖放到「视频放大」：加入 {n} 个视频。" if n else "拖放的内容里没有常见视频文件。"
+                )
+            return "upscale"
+        if key not in ("pdf", "ocr"):
+            self.select_tab("pdf")
+            key = "pdf"
+        self.add_dropped_paths(dropped)
+        return key
+
+    def _register_extra_drop_targets(self, widgets) -> None:
+        """Register late-built widgets (e.g. 视频放大 file list) with tkdnd when it is active."""
+        on_drop = self._tkdnd_on_drop
+        if on_drop is None:
+            return  # native WM_DROPFILES hook on the toplevel already covers children
+        try:
+            from tkinterdnd2 import DND_FILES
+        except ImportError:
+            return
+        for w in widgets:
+            try:
+                w.drop_target_register(DND_FILES)
+                w.dnd_bind("<<Drop>>", on_drop)
+            except Exception:
+                log_drop_exception("tkdnd_register_extra")
 
     def add_dropped_paths(self, dropped) -> None:
         """Add image/PDF files and folder contents from a Windows file drop."""
@@ -4882,60 +5379,16 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
 
     def open_video_download(self) -> None:
-        """打开「下载视频」窗口（yt-dlp：粘贴链接 → 下载）；已打开则置前。"""
-        dlg = self._video_dialog
-        if dlg is not None:
-            try:
-                if dlg.winfo_exists():
-                    dlg.deiconify()
-                    dlg.lift()
-                    dlg.focus_set()
-                    return
-            except tk.TclError:
-                pass
-        try:
-            self._video_dialog = VideoDownloadDialog(self)
-        except Exception as e:
-            traceback.print_exc()
-            self._video_dialog = None
-            messagebox.showerror("打开失败", f"无法打开下载视频窗口：{e}")
+        """切换到「视频下载」标签页（旧版是独立窗口）。"""
+        self.select_tab("video")
 
     def open_gallery_download(self) -> None:
-        """打开「下载图集」窗口（gallery-dl：粘贴链接 → 下载）；已打开则置前。"""
-        dlg = self._gallery_dialog
-        if dlg is not None:
-            try:
-                if dlg.winfo_exists():
-                    dlg.lift()
-                    dlg.focus_force()
-                    return
-            except tk.TclError:
-                self._gallery_dialog = None
-        try:
-            self._gallery_dialog = GalleryDownloadDialog(self)
-        except Exception as e:
-            self._gallery_dialog = None
-            messagebox.showerror("打开失败", f"无法打开下载图集窗口：{e}")
+        """切换到「图集下载」标签页。"""
+        self.select_tab("gallery")
 
     def open_video_upscale(self) -> None:
-        """打开「视频放大」窗口（Real-ESRGAN：选文件 → 放大到 2K 等）；已打开则置前。"""
-        dlg = self._upscale_dialog
-        if dlg is not None:
-            try:
-                if dlg.winfo_exists():
-                    dlg.deiconify()
-                    dlg.lift()
-                    dlg.focus_set()
-                    return
-            except tk.TclError:
-                self._upscale_dialog = None
-        try:
-            self._upscale_dialog = VideoUpscaleDialog(self)
-        except Exception as e:
-            traceback.print_exc()
-            self._upscale_dialog = None
-            messagebox.showerror("打开失败", f"无法打开视频放大窗口：{e}")
-
+        """切换到「视频放大」标签页。"""
+        self.select_tab("upscale")
 
     def create_shortcut(self) -> None:
         try:
@@ -5188,10 +5641,13 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self._ocr_import_btn.configure(state=state)
         if self._ocr_translate_btn is not None:
             self._ocr_translate_btn.configure(state=state)
-        if self._cancel_btn is not None:
-            self._cancel_btn.configure(
-                state=tk.NORMAL if running else tk.DISABLED
-            )
+        for btn in self._cancel_btns or ([self._cancel_btn] if self._cancel_btn is not None else []):
+            btn.configure(state=tk.NORMAL if running else tk.DISABLED)
+        if running:
+            cur = self._current_tab_key()
+            self._job_tab = cur if cur in ("pdf", "ocr") else "pdf"
+        else:
+            self._job_tab = None
         if running:
             self._cancel_event.clear()
             self._start_heartbeat()
