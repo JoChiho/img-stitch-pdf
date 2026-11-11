@@ -162,7 +162,7 @@ def run_job(job: dict) -> int:
                  percent=round(100.0 * done / max(total, 1), 2))
             return 2
         tts = (seg.get("tts_text") or "").strip()
-        preset = seg.get("preset") or "narrator"
+        preset = novel_tts.normalize_preset_id(seg.get("preset") or novel_tts.DEFAULT_NARRATOR_PRESET)
         inst = novel_tts.build_instruct(preset, seg.get("emotion") or "")
         prompt = novel_tts.preset_ref_wav(preset, script, tts_root)
         if not Path(prompt).is_file():
@@ -170,9 +170,19 @@ def run_job(job: dict) -> int:
         out_wav = novel_tts.segment_wav_path(paths["segments"], seg)
         t1 = time.perf_counter()
         chunks = list(cosy.inference_instruct2(tts, inst, str(prompt), stream=False))
-        if not chunks:
-            raise RuntimeError(f"片段 {seg.get('id')} 没有生成音频：{tts!r}")
-        wav = torch.cat([c["tts_speech"] for c in chunks], dim=1)
+        wav = None
+        if chunks:
+            wav = torch.cat([c["tts_speech"] for c in chunks], dim=1)
+            if wav.numel() == 0 or float(wav.abs().sum().item()) == 0:
+                wav = None
+        if wav is None:
+            sil = float(seg.get("silence_s") or novel_tts.DEFAULT_ELLIPSIS_SILENCE_S)
+            _log(
+                progress_file, log_path,
+                f"警告：片段 {seg.get('id')} 没有生成音频（{tts!r}），改插入 {sil:.1f}s 静音",
+                status="running", total=total, done=done,
+            )
+            wav = _silence(sil, sr, torch)
         if wav.dim() == 1:
             wav = wav.unsqueeze(0)
         torchaudio.save(str(out_wav), wav.cpu(), sr)
@@ -200,6 +210,8 @@ def run_job(job: dict) -> int:
             continue
         tts = (seg.get("tts_text") or "").strip()
         if not tts:
+            sil = float(seg.get("silence_s") or novel_tts.DEFAULT_ELLIPSIS_SILENCE_S)
+            pieces.append(_silence(sil, sr, torch))
             continue
         wav_path = novel_tts.segment_wav_path(paths["segments"], seg)
         if not wav_path.is_file():

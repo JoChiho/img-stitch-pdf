@@ -57,51 +57,151 @@ GASP_MAP = {
 }
 
 VOICE_PRESETS: Dict[str, Dict[str, str]] = {
-    "narrator": {
-        "label": "旁白（说书）",
+    "narrator_calm": {
+        "label": "沉稳旁白",
+        "description": "冷静、节奏平稳、吐字清楚",
+        "gender": "中性",
+        "age": "成年",
+        "instruct": "用沉稳冷静的旁白语气，节奏平稳，吐字清楚，不夸张。<|endofprompt|>",
+    },
+    "narrator_storyteller": {
+        "label": "温和说书",
+        "description": "稍慢、沉稳、讲述感",
         "gender": "中性",
         "age": "成年",
         "instruct": "用温和沉稳的讲述语气，稍微慢一点，像说书先生讲故事。<|endofprompt|>",
     },
-    "goddess": {
-        "label": "御姐女声（主角）",
+    "female_mature": {
+        "label": "御姐女声",
+        "description": "成熟、偏低、慵懒、略带调侃",
         "gender": "女",
         "age": "成熟",
         "instruct": "请用成熟御姐的女声：声音偏低、冷静从容，带一点慵懒和若有若无的调侃，性感但不夸张。<|endofprompt|>",
     },
-    "partner": {
-        "label": "可爱女声（搭档）",
+    "female_gentle": {
+        "label": "温柔女声",
+        "description": "柔和、亲切、从容",
+        "gender": "女",
+        "age": "成年",
+        "instruct": "请用温柔的女声，声音柔和亲切，语气从容，带着体贴和温度。<|endofprompt|>",
+    },
+    "female_lively": {
+        "label": "活泼少女",
+        "description": "清亮、语速快、俏皮",
         "gender": "女",
         "age": "年轻",
-        "instruct": "请用偏年轻可爱的女声，语气轻快一些，带点俏皮和嗔怪，和御姐声形成反差。<|endofprompt|>",
+        "instruct": "请用偏年轻活泼的女声，语气轻快，带点俏皮和生机。<|endofprompt|>",
     },
-    "villager_elder": {
-        "label": "年长男声（村民）",
+    "female_cool": {
+        "label": "清冷少女",
+        "description": "偏冷、克制、语速不急",
+        "gender": "女",
+        "age": "年轻",
+        "instruct": "请用清冷的年轻女声，声音偏冷而克制，语速不急，情绪内收。<|endofprompt|>",
+    },
+    "male_boy": {
+        "label": "少年",
+        "description": "清亮、年轻、未完全低沉",
+        "gender": "男",
+        "age": "少年",
+        "instruct": "请用少年的声音，清亮一些，带着年轻和还未完全低沉的清脆感，不要过于低沉。<|endofprompt|>",
+    },
+    "male_young": {
+        "label": "青年男声",
+        "description": "清朗、自然、有冲劲",
+        "gender": "男",
+        "age": "年轻",
+        "instruct": "请用年轻男性的声音，语气自然有冲劲，声音清朗。<|endofprompt|>",
+    },
+    "male_deep": {
+        "label": "低沉男声",
+        "description": "浑厚、沉稳、语速慢",
+        "gender": "男",
+        "age": "成年",
+        "instruct": "请用低沉的男性声音，稳重有磁性，语速稍慢。<|endofprompt|>",
+    },
+    "male_middle": {
+        "label": "中年男声",
+        "description": "厚实、稳重、有阅历",
+        "gender": "男",
+        "age": "中年",
+        "instruct": "请用中年男性的声音，沉稳厚实，略带阅历。<|endofprompt|>",
+    },
+    "male_elder": {
+        "label": "老人",
+        "description": "沙哑、偏年长、沉稳",
         "gender": "男",
         "age": "年长",
         "instruct": "请用偏年长的男性声音，沉稳，略显疲惫和沙哑。<|endofprompt|>",
     },
-    "villager_youth": {
-        "label": "年轻男声（村民）",
-        "gender": "男",
-        "age": "年轻",
-        "instruct": "请用年轻男性的声音，语气比较急、有冲劲。<|endofprompt|>",
-    },
-    "villager_woman": {
-        "label": "年轻女声（村民）",
-        "gender": "女",
-        "age": "年轻",
-        "instruct": "请用年轻女性的声音，带着惊慌或敬畏，声音可以略紧。<|endofprompt|>",
+    "child": {
+        "label": "孩童",
+        "description": "更嫩、清亮、稚气",
+        "gender": "中性",
+        "age": "孩童",
+        "instruct": "请用孩童的声音，更清亮、更嫩，语调自然，不要用成人音色。<|endofprompt|>",
     },
     "crowd": {
-        "label": "人群短呼",
+        "label": "群众/路人",
+        "description": "短促、普通、少个性",
         "gender": "混声",
         "age": "不定",
-        "instruct": "请用男性嗓音，像人群中突然发出的短促惊呼。<|endofprompt|>",
+        "instruct": "请用普通路人的短促嗓音，像人群中突然发出的一声，不要太有个性。<|endofprompt|>",
     },
 }
 
 PRESET_IDS: Tuple[str, ...] = tuple(VOICE_PRESETS.keys())
+DEFAULT_NARRATOR_PRESET = "narrator_storyteller"
+DEFAULT_ELLIPSIS_SILENCE_S = 0.6
+TITLE_MAX_CHARS = 20
+
+# Old rain-story preset ids → generic ids (config, saved scripts, tests).
+LEGACY_PRESET_IDS: Dict[str, str] = {
+    "narrator": "narrator_storyteller",
+    "goddess": "female_mature",
+    "partner": "female_lively",
+    "villager_elder": "male_elder",
+    "villager_youth": "male_young",
+    "villager_woman": "female_gentle",
+    "crowd": "crowd",
+}
+
+
+def preset_choice_label(preset_id: str) -> str:
+    """Dropdown / table label: 「御姐女声 — 成熟、偏低、慵懒、略带调侃」."""
+    pid = normalize_preset_id(preset_id)
+    info = VOICE_PRESETS.get(pid) or VOICE_PRESETS[DEFAULT_NARRATOR_PRESET]
+    label = info.get("label") or pid
+    desc = (info.get("description") or "").strip()
+    return f"{label} — {desc}" if desc else label
+
+
+def normalize_preset_id(preset_id: str, default: str = DEFAULT_NARRATOR_PRESET) -> str:
+    """Map a preset id (including legacy names) onto a current VOICE_PRESETS key."""
+    raw = (preset_id or "").strip()
+    if raw in VOICE_PRESETS:
+        return raw
+    mapped = LEGACY_PRESET_IDS.get(raw) or LEGACY_PRESET_IDS.get(raw.lower())
+    if mapped and mapped in VOICE_PRESETS:
+        return mapped
+    return default if default in VOICE_PRESETS else DEFAULT_NARRATOR_PRESET
+
+
+def migrate_preset_refs(refs: Optional[Dict[str, Any]] = None) -> Dict[str, str]:
+    """Rewrite a preset→ref_wav mapping so legacy keys land on the new ids.
+
+    If both an old key and its new id are present, the new id wins.
+    """
+    out: Dict[str, str] = {}
+    for key, val in (refs or {}).items():
+        if not val:
+            continue
+        nid = normalize_preset_id(str(key))
+        # A current-id entry overrides a legacy alias for the same destination.
+        if nid in out and str(key) not in VOICE_PRESETS:
+            continue
+        out[nid] = str(val)
+    return out
 
 EMOTION_SUFFIX: Dict[str, str] = {
     "焦虑": "语气带着忧虑。",
@@ -158,14 +258,25 @@ def first_nonempty_line(text: str) -> str:
     return ""
 
 
-def title_from_text(text: str, fallback: str = "未命名") -> str:
+def title_from_text(text: str, fallback: str = "未命名", max_len: int = TITLE_MAX_CHARS) -> str:
+    """Short title from the first line, safe to use as a folder / file name stem."""
     title = first_nonempty_line(text)
     if not title or title in {"完", "全文完", "终"}:
         return fallback
-    if len(title) > 60:
-        title = title[:60].rstrip("，,。．.、；;：:")
-    return title
-
+    title = unicodedata.normalize("NFKC", title).strip()
+    trail = "，,。．.、；;：:！!？?…—–-· "
+    if len(title) > max_len:
+        cut = title[:max_len]
+        best = -1
+        for i, ch in enumerate(cut):
+            if ch in "，,。．.、；;：:！!？?":
+                if i >= 4:
+                    best = i
+        if best > 0:
+            cut = cut[:best]
+        title = cut
+    title = title.rstrip(trail).strip()
+    return title or fallback
 
 def safe_filename(name: str, fallback: str = "untitled") -> str:
     s = unicodedata.normalize("NFKC", name or "").strip()
@@ -363,8 +474,27 @@ def tts_text(text: str, typ: str = "dialogue") -> str:
     return t.strip()
 
 
+_SPEAKABLE_RE = re.compile(
+    r"[0-9A-Za-z０-９Ａ-Ｚａ-ｚ"
+    r"\u3400-\u9FFF\uF900-\uFAFF"
+    r"\u3040-\u30FF\uAC00-\uD7AF]"
+)
+
+
+def speakable_chars(text: str) -> str:
+    """CJK / letters / digits left after stripping punctuation, dashes, emoji."""
+    t = EMOJI_RE.sub("", text or "")
+    t = DECORATION_RE.sub("", t)
+    return "".join(_SPEAKABLE_RE.findall(t))
+
+
+def has_speakable_text(text: str) -> bool:
+    """True if *text* still has something CosyVoice can reasonably pronounce."""
+    return bool(speakable_chars(text))
+
+
 def build_instruct(preset_id: str, emotion: str = "") -> str:
-    preset = VOICE_PRESETS.get(preset_id) or VOICE_PRESETS["narrator"]
+    preset = VOICE_PRESETS.get(normalize_preset_id(preset_id)) or VOICE_PRESETS[DEFAULT_NARRATOR_PRESET]
     base = preset["instruct"]
     suf = EMOTION_SUFFIX.get(emotion or "", "")
     if suf:
@@ -376,18 +506,112 @@ def build_instruct(preset_id: str, emotion: str = "") -> str:
 # Role → preset mapping
 # ---------------------------------------------------------------------------
 
-_NARRATOR_NAMES = {"narrator", "旁白", "叙述", "叙述者", "解说", "旁白者", "作者"}
-_CROWD_NAMES = {"crowd", "人群", "众人", "群众", "村民们", "人群惊呼", "齐声"}
-_GODDESS_HINTS = ("goddess", "女神", "御姐", "女帝", "女王", "女皇", "女主")
-_PARTNER_HINTS = ("partner", "搭档", "同伴", "伴侣", "女伴")
-_ELDER_HINTS = ("中年", "老年", "年长", "偏上", "mature", "elder", "old", "大叔", "老爷")
-_YOUTH_HINTS = ("青年", "年轻", "少年", "young", "小伙")
-_MATURE_F_HINTS = ("成熟", "御姐", "adult", "二十")
-_CUTE_HINTS = ("可爱", "俏皮", "cute", "少女")
+_NARRATOR_NAMES = {
+    "narrator", "旁白", "叙述", "叙述者", "解说", "旁白者", "作者", "说书人",
+}
+_CROWD_NAMES = {
+    "crowd", "人群", "众人", "群众", "村民们", "人群惊呼", "齐声", "路人", "路人们",
+}
+_PLACEHOLDER_SPEAKERS = {
+    "角色名", "character", "char", "unknown", "unk", "speaker", "name", "角色",
+}
+_ELDER_HINTS = ("中年", "老年", "年长", "偏上", "mature", "elder", "old", "大叔", "老爷", "老人")
+_MIDDLE_HINTS = ("中年", "大叔", "middle")
+_YOUTH_HINTS = ("青年", "年轻", "young", "小伙", "大学")
+_BOY_HINTS = ("少年", "高中", "初中", "boy", "teen")
+_CHILD_HINTS = ("孩", "儿童", "小孩", "幼", "child", "kids")
+_MATURE_F_HINTS = ("成熟", "御姐", "adult", "女王", "女帝", "女皇")
+_LIVELY_HINTS = ("可爱", "俏皮", "cute", "少女", "活泼", "兴致", "明朗")
+_GENTLE_HINTS = ("温柔", "柔和", "体贴", "温和")
+_COOL_HINTS = ("清冷", "冷淡", "冰冷", "高冷", "淡漠")
+_DEEP_HINTS = ("低沉", "磁性", "低音")
+_CALM_NARRATOR_HINTS = ("冷静", "沉稳", "平稳")
+
+_FEMALE_PRESETS = ("female_mature", "female_gentle", "female_lively", "female_cool")
+_MALE_PRESETS = ("male_boy", "male_young", "male_deep", "male_middle", "male_elder")
+# Unnamed passersby / 群众 lines that are real sentences rotate across these.
+_PASSERBY_CYCLE = ("male_middle", "male_young", "female_gentle")
 
 
 def _norm_name(name: str) -> str:
     return re.sub(r"\s+", "", (name or "").strip())
+
+
+def canonical_speaker_name(name: str, typ: str = "narration") -> str:
+    """Stable display name: 旁白 / 群众, otherwise the given name."""
+    key = _norm_name(name)
+    low = key.lower()
+    if (not key) or low in _NARRATOR_NAMES or key in _NARRATOR_NAMES:
+        return "旁白" if typ != "dialogue" else (key or "旁白")
+    if low in _CROWD_NAMES or key in _CROWD_NAMES:
+        return "群众"
+    return name.strip() or "旁白"
+
+
+def _is_narrator_key(name: str) -> bool:
+    key = _norm_name(name)
+    return (not key) or key.lower() in _NARRATOR_NAMES or key in _NARRATOR_NAMES
+
+
+def _is_crowd_key(name: str) -> bool:
+    key = _norm_name(name)
+    return key.lower() in _CROWD_NAMES or key in _CROWD_NAMES
+
+
+def role_alias_map(segments: Sequence[Dict[str, Any]]) -> Dict[str, str]:
+    """Map whatever Qwen called a speaker onto 旁白 / 群众 / 角色1, 角色2, …"""
+    alias: Dict[str, str] = {}
+    n = 0
+    for seg in segments:
+        text = str(seg.get("text") or "")
+        typ = seg.get("type") or ("dialogue" if quote_kind(text) else "narration")
+        if is_scene_break(text) or (typ == "narration" and not quote_kind(text)):
+            for key in (_norm_name(str(seg.get("speaker") or "旁白")), "旁白", "narrator"):
+                alias.setdefault(key, "旁白")
+            continue
+        sp = str(seg.get("speaker") or "")
+        key = _norm_name(sp)
+        if key in alias or sp in alias:
+            continue
+        if _is_narrator_key(sp):
+            alias[key] = "旁白"
+            alias[sp] = "旁白"
+            continue
+        if _is_crowd_key(sp) or (is_choral_or_gasp(text) and (not key or _is_crowd_key(sp))):
+            alias[key] = "群众"
+            if sp:
+                alias[sp] = "群众"
+            continue
+        n += 1
+        rid = f"角色{n}"
+        alias[key] = rid
+        if sp:
+            alias[sp] = rid
+    alias.setdefault("旁白", "旁白")
+    alias.setdefault("narrator", "旁白")
+    alias.setdefault("群众", "群众")
+    alias.setdefault("crowd", "群众")
+    return alias
+
+
+def role_display_name(name: str, gender: str = "", age: str = "") -> str:
+    """「角色1（女，年轻）」; 旁白 / 群众 stay plain."""
+    if name in {"旁白", "群众"}:
+        return name
+    bits = [b for b in ((gender or "").strip(), (age or "").strip()) if b and b not in {"不定", "混声"}]
+    return f"{name}（{'，'.join(bits)}）" if bits else name
+
+
+def first_spoken_line(segments: Sequence[Dict[str, Any]], speaker: str) -> str:
+    for seg in segments:
+        if str(seg.get("speaker") or "") != speaker:
+            continue
+        if is_scene_break(str(seg.get("text") or "")):
+            continue
+        text = strip_wrapping_quotes(str(seg.get("text") or ""))
+        if text:
+            return text
+    return ""
 
 
 def _is_female(gender: str, blob: str) -> bool:
@@ -404,6 +628,15 @@ def _is_male(gender: str, blob: str) -> bool:
     return any(k in blob for k in ("男", "male", "小伙", "大叔"))
 
 
+def _prefer_preset(preferred: str, alternatives: Sequence[str], used: set) -> str:
+    if preferred not in used:
+        return preferred
+    for alt in alternatives:
+        if alt not in used:
+            return alt
+    return preferred
+
+
 def suggest_preset(
     speaker: str,
     *,
@@ -412,77 +645,104 @@ def suggest_preset(
     personality: str = "",
     already: Optional[Dict[str, str]] = None,
 ) -> str:
-    """Map a named role onto a voice preset, consistently within a book."""
+    """Map a named role onto a generic voice preset, consistently within a book."""
     already = already or {}
     key = _norm_name(speaker) or "旁白"
     if key in already:
-        return already[key]
+        return normalize_preset_id(already[key])
+    if speaker in already:
+        return normalize_preset_id(already[speaker])
     low = key.lower()
     blob = f"{key}{gender}{age}{personality}"
+    used = {normalize_preset_id(v) for v in already.values()}
 
     if low in _NARRATOR_NAMES or key in _NARRATOR_NAMES or "旁白" in key:
-        return "narrator"
-    if low in _CROWD_NAMES or any(k in key for k in ("人群", "众人", "群众")):
+        if any(h in (personality + key) for h in _CALM_NARRATOR_HINTS) and "沉稳" in (personality + key + age):
+            return "narrator_calm"
+        # 沉稳旁白 vs 温和说书: 冷静/沉稳 without 说书 → calm
+        if any(h in (personality + key) for h in _CALM_NARRATOR_HINTS) and "说书" not in (personality + key):
+            return "narrator_calm"
+        return DEFAULT_NARRATOR_PRESET
+    if low in _CROWD_NAMES or any(k in key for k in ("人群", "众人", "群众", "路人")):
         return "crowd"
-    if any(h in low or h in key for h in _GODDESS_HINTS):
-        return "goddess"
-    if any(h in low or h in key for h in _PARTNER_HINTS):
-        return "partner"
 
     female = _is_female(gender, blob)
     male = _is_male(gender, blob)
+    childlike = any(h in (age + personality + key) for h in _CHILD_HINTS)
     older = any(h in (age + personality + key) for h in _ELDER_HINTS)
+    middle = any(h in (age + personality + key) for h in _MIDDLE_HINTS)
     younger = any(h in (age + personality + key) for h in _YOUTH_HINTS)
-    mature_f = any(h in (age + personality + key) for h in _MATURE_F_HINTS)
-    cute = any(h in (age + personality + key) for h in _CUTE_HINTS)
+    boyish = any(h in (age + personality + key) for h in _BOY_HINTS)
 
-    used = set(already.values())
-    if female and (mature_f or older or any(h in blob for h in _GODDESS_HINTS)):
-        return "goddess" if "goddess" not in used else "partner"
-    if female and cute and "goddess" in used:
-        return "partner"
-    if female and younger:
-        return "villager_woman" if "goddess" in used or "partner" in used else "partner"
+    if childlike and not older:
+        return "child"
+
     if female:
-        # First unnamed female lead tends to be the 御姐 if no goddess yet
-        # and personality sounds like a main character; otherwise villager.
-        if "goddess" not in used and any(k in blob for k in ("主", "大人", "陛下")):
-            return "goddess"
-        return "villager_woman"
-    if male and older:
-        return "villager_elder"
-    if male:
-        return "villager_youth"
-    return "narrator" if not speaker else "villager_youth"
+        if any(h in blob for h in _COOL_HINTS):
+            preferred = "female_cool"
+        elif any(h in blob for h in _MATURE_F_HINTS) or (older and not younger):
+            preferred = "female_mature"
+        elif any(h in blob for h in _GENTLE_HINTS) and not any(h in blob for h in _LIVELY_HINTS):
+            preferred = "female_gentle"
+        elif any(h in blob for h in _LIVELY_HINTS) or younger or boyish:
+            preferred = "female_lively"
+        else:
+            preferred = "female_gentle"
+        return _prefer_preset(preferred, _FEMALE_PRESETS, used)
+
+    if male or (not female and (boyish or younger or older or middle)):
+        if older and not middle and not any(h in (age + key) for h in ("中年",)):
+            # 老年 / 年长 → elder; 中年 handled below
+            if any(h in (age + personality + key) for h in ("老年", "年长", "老人", "老爷", "elder", "old")):
+                preferred = "male_elder"
+            elif middle:
+                preferred = "male_middle"
+            else:
+                preferred = "male_elder"
+        elif middle or (older and any(h in (age + key) for h in ("中年", "大叔"))):
+            preferred = "male_middle"
+        elif any(h in blob for h in _DEEP_HINTS):
+            preferred = "male_deep"
+        elif boyish and not younger:
+            preferred = "male_boy"
+        elif boyish:
+            preferred = "male_boy"
+        elif younger:
+            preferred = "male_young"
+        else:
+            preferred = "male_young"
+        return _prefer_preset(preferred, _MALE_PRESETS, used)
+
+    return DEFAULT_NARRATOR_PRESET if (not speaker or key in _NARRATOR_NAMES) else "male_young"
 
 
 def map_roles_to_presets(characters: Sequence[Dict[str, Any]]) -> Dict[str, str]:
     """Assign presets to every character, first-seen wins (stable within a book)."""
     mapping: Dict[str, str] = {}
-    # narrator first if present, then others in listed order
     ordered = list(characters)
     ordered.sort(key=lambda c: 0 if _norm_name(str(c.get("id") or c.get("name") or "")) in _NARRATOR_NAMES else 1)
     for ch in ordered:
         name = str(ch.get("id") or ch.get("name") or "").strip()
         if not name:
             continue
-        mapping[_norm_name(name)] = suggest_preset(
+        preset = suggest_preset(
             name,
             gender=str(ch.get("gender") or ""),
             age=str(ch.get("age") or ""),
             personality=str(ch.get("personality") or ch.get("hints") or ""),
             already=mapping,
         )
-        # also record raw name
-        mapping[name] = mapping[_norm_name(name)]
+        mapping[_norm_name(name)] = preset
+        mapping[name] = preset
+        canon = canonical_speaker_name(name)
+        mapping[_norm_name(canon)] = preset
+        mapping[canon] = preset
     return mapping
-
 
 # ---------------------------------------------------------------------------
 # Post-processing
 # ---------------------------------------------------------------------------
 
-_VILLAGER_CYCLE = ("villager_elder", "villager_youth", "villager_woman")
 
 
 def _speaker_key(seg: Dict[str, Any]) -> str:
@@ -493,120 +753,71 @@ def postprocess_segments(
     segments: Sequence[Dict[str, Any]],
     *,
     role_presets: Optional[Dict[str, str]] = None,
+    character_meta: Optional[Dict[str, Dict[str, Any]]] = None,
+    out_meta: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> Tuple[List[Dict[str, Any]], List[str]]:
-    """Apply quote heuristics, crowd rotation, tts cleanup. Returns (segs, notes)."""
+    """Normalize speakers, map generic voice presets, prepare TTS text / silences.
+
+    Speaking roles are rewritten to 旁白 / 角色1 / 角色2 / 群众, numbered
+    in order of first appearance. Character gender/age hints in
+    *character_meta* (keyed by the original speaker id) drive the default
+    preset; remapped metadata is written to *out_meta* if given.
+    """
     notes: List[str] = []
     segs = [dict(s) for s in segments]
-    presets = dict(role_presets or {})
-
-    # 1) Ensure ids / types / quote-based speaker repairs.
-    special_lead = None
-    special_partner = None
-    for name, preset in presets.items():
-        if preset == "goddess" and special_lead is None:
-            special_lead = name
-        elif preset == "partner" and special_partner is None:
-            special_partner = name
-
-    # Infer special names from existing assignments if mapping is empty.
-    if special_lead is None:
-        for s in segs:
-            if quote_kind(str(s.get("text") or "")) == "book":
-                special_lead = _speaker_key(s)
-                if special_lead and special_lead not in _NARRATOR_NAMES:
-                    presets.setdefault(_norm_name(special_lead), "goddess")
-                    break
-        special_lead = special_lead or "goddess"
-    if special_partner is None:
-        for name, preset in presets.items():
-            if preset == "partner":
-                special_partner = name
-                break
-        if special_partner is None:
-            special_partner = "partner"
-            presets.setdefault("partner", "partner")
-
-    in_epilogue = False
-    book_index_after_break = 0
-    villager_i = 0
-
-    def next_villager() -> str:
-        nonlocal villager_i
-        p = _VILLAGER_CYCLE[villager_i % 3]
-        villager_i += 1
-        return p
-
-    # Pre-count book-quote lines after the first scene break, to decide alternation.
-    saw_break = False
-    epilogue_book_lines = 0
-    for s in segs:
-        if is_scene_break(str(s.get("text") or "")):
-            saw_break = True
-            continue
-        if saw_break and quote_kind(str(s.get("text") or "")) == "book":
-            epilogue_book_lines += 1
+    presets = {k: normalize_preset_id(v) for k, v in dict(role_presets or {}).items()}
+    character_meta = character_meta or {}
 
     for i, seg in enumerate(segs):
         text = str(seg.get("text") or "")
         typ = seg.get("type") or ("dialogue" if quote_kind(text) else "narration")
         if typ not in ("narration", "dialogue"):
             typ = "dialogue" if quote_kind(text) else "narration"
-        seg["type"] = typ
+        kind = quote_kind(text)
+        if kind and typ == "narration":
+            typ = "dialogue"
         if is_scene_break(text):
-            in_epilogue = True
+            typ = "narration"
+        seg["type"] = typ
+
+        raw_speaker = str(seg.get("speaker") or "")
+        if typ == "narration" or (not kind and typ != "dialogue"):
+            if typ == "narration" and not kind:
+                speaker = "旁白"
+            else:
+                speaker = canonical_speaker_name(raw_speaker, typ)
+        else:
+            speaker = canonical_speaker_name(raw_speaker, typ)
+            if _norm_name(speaker).lower() in _PLACEHOLDER_SPEAKERS or speaker in _PLACEHOLDER_SPEAKERS:
+                notes.append(f"台词「{strip_wrapping_quotes(text)[:12]}」的说话人是占位名「{raw_speaker}」，请检查角色分析")
+            if typ == "dialogue" and speaker == "旁白" and kind:
+                # Quoted speech should not stay on the narrator.
+                if is_choral_or_gasp(text):
+                    speaker = "群众"
+                else:
+                    speaker = "路人"
+                    notes.append(f"「{strip_wrapping_quotes(text)[:12]}」原标成旁白，暂归为路人")
+
+        if is_scene_break(text):
             seg["type"] = "narration"
-            seg["speaker"] = "narrator"
-            presets.setdefault("narrator", "narrator")
-            seg["preset"] = "narrator"
+            seg["speaker"] = "旁白"
+            seg["preset"] = DEFAULT_NARRATOR_PRESET
+            presets.setdefault("旁白", DEFAULT_NARRATOR_PRESET)
+            presets.setdefault("narrator", DEFAULT_NARRATOR_PRESET)
             seg["emotion"] = seg.get("emotion") or "停顿"
             seg["tts_text"] = ""
+            seg["silence_s"] = 0.0
             seg["id"] = i + 1
             continue
 
-        kind = quote_kind(text)
-        speaker = str(seg.get("speaker") or ("narrator" if typ == "narration" else "crowd"))
         key = _norm_name(speaker)
         preset = presets.get(key) or presets.get(speaker)
-
-        if typ == "narration" or (not kind and typ != "dialogue"):
-            # narration should stay narrator unless it's clearly a spoken line
-            if typ == "narration":
-                speaker = "narrator"
-                preset = "narrator"
-        elif kind == "corner":
-            # Humans / townspeople. Never goddess / partner.
-            if preset in {"goddess", "partner", "narrator", None}:
-                if is_choral_or_gasp(text):
-                    speaker, preset = "crowd", "crowd"
-                else:
-                    # keep named villager if already a villager preset
-                    if preset not in _VILLAGER_CYCLE:
-                        speaker, preset = f"villager_{villager_i}", next_villager()
-                        # if it had a proper name, bind that name to the villager preset
-                        if key and key not in _NARRATOR_NAMES and key not in _GODDESS_HINTS:
-                            presets[key] = preset
-                            speaker = key or speaker
-                notes.append(f"「」台词「{strip_wrapping_quotes(text)[:12]}」归入村民/人群（原 {seg.get('speaker')}）")
-            elif is_choral_or_gasp(text):
-                speaker, preset = "crowd", "crowd"
-        elif kind == "book":
-            # Special / non-human layer (goddess etc.)
-            if in_epilogue and epilogue_book_lines >= 2:
-                # 1-based: odd → lead, even → partner (matches 2nd/4th/6th = partner)
-                book_index_after_break += 1
-                if book_index_after_break % 2 == 1:
-                    speaker, preset = special_lead, "goddess"
-                else:
-                    speaker, preset = special_partner, "partner"
-            else:
-                if preset not in {"goddess", "partner"}:
-                    speaker, preset = special_lead, "goddess"
-                    notes.append(f"『』台词归入特殊声线 {speaker}")
-                else:
-                    speaker = special_lead if preset == "goddess" else special_partner
+        if preset:
+            preset = normalize_preset_id(preset)
 
         if typ == "narration" and not kind:
-            speaker, preset = "narrator", "narrator"
+            speaker, preset = "旁白", presets.get("旁白") or presets.get("narrator") or DEFAULT_NARRATOR_PRESET
+            preset = normalize_preset_id(preset)
             if not seg.get("emotion"):
                 if i == 0:
                     seg["emotion"] = "引题"
@@ -614,44 +825,97 @@ def postprocess_segments(
                     seg["emotion"] = "收束"
                 else:
                     seg["emotion"] = "平静"
+        elif is_choral_or_gasp(text) and (not preset or speaker in {"群众", "路人"} or key in _CROWD_NAMES):
+            speaker, preset = "群众", "crowd"
+        elif key in _CROWD_NAMES or speaker == "群众":
+            speaker = "群众"
+            preset = preset or "crowd"
 
-        presets[_norm_name(speaker)] = preset or "narrator"
+        if not preset:
+            preset = suggest_preset(speaker, already=presets)
+
+        presets[_norm_name(speaker)] = preset
+        presets[speaker] = preset
         seg["speaker"] = speaker
-        seg["preset"] = preset or presets.get(_norm_name(speaker), "narrator")
+        seg["preset"] = preset
         seg["emotion"] = seg.get("emotion") or "平静"
-        seg["tts_text"] = tts_text(text, typ)
+        cleaned = tts_text(text, typ)
+        if not has_speakable_text(cleaned):
+            seg["tts_text"] = ""
+            seg["silence_s"] = DEFAULT_ELLIPSIS_SILENCE_S
+        else:
+            seg["tts_text"] = cleaned
+            seg["silence_s"] = 0.0
         seg["id"] = i + 1
 
-    # 2) Rotate individual lines that Qwen dumped on "crowd".
-    rotated = 0
-    for seg in segs:
-        if seg.get("preset") != "crowd":
-            continue
-        text = str(seg.get("text") or "")
-        if is_scene_break(text) or is_choral_or_gasp(text):
-            continue
-        if quote_kind(text) == "book":
-            continue
-        # Individual spoken line mis-tagged as crowd.
-        preset = next_villager()
-        name = _speaker_key(seg)
-        if name in _CROWD_NAMES or name == "crowd":
-            name = f"villager_{rotated + 1}"
-        seg["speaker"] = name
-        seg["preset"] = preset
-        presets[_norm_name(name)] = preset
-        rotated += 1
-    if rotated:
-        notes.append(f"将 {rotated} 句被标成人群的单人台词轮换到年长/年轻/女性村民声线。")
+    # Number speaking roles as 角色1, 角色2, … in first-appearance order.
+    alias = role_alias_map(segs)
+    remapped_meta: Dict[str, Dict[str, Any]] = {}
+    for old, new in alias.items():
+        src = (character_meta or {}).get(old) or (character_meta or {}).get(_norm_name(old)) or {}
+        if src and new not in remapped_meta:
+            remapped_meta[new] = dict(src)
+            remapped_meta[new]["id"] = new
+            remapped_meta[new]["name"] = new
+    remapped_presets: Dict[str, str] = {}
+    for old, preset in presets.items():
+        new = alias.get(_norm_name(old)) or alias.get(old) or old
+        remapped_presets.setdefault(new, normalize_preset_id(preset))
 
-    # 3) Re-number after any empty drops? keep all, including pause-only.
+    already: Dict[str, str] = {}
+    if remapped_presets.get("旁白"):
+        already["旁白"] = remapped_presets["旁白"]
+    for seg in segs:
+        if is_scene_break(str(seg.get("text") or "")):
+            seg["speaker"] = "旁白"
+            seg["preset"] = remapped_presets.get("旁白") or DEFAULT_NARRATOR_PRESET
+            continue
+        old = str(seg.get("speaker") or "旁白")
+        new = alias.get(_norm_name(old)) or alias.get(old) or (
+            "旁白" if seg.get("type") == "narration" else old
+        )
+        seg["speaker"] = new
+        if new == "旁白":
+            preset = remapped_presets.get("旁白") or DEFAULT_NARRATOR_PRESET
+        elif new == "群众":
+            preset = "crowd"
+        elif new in remapped_presets:
+            preset = remapped_presets[new]
+        elif new in already:
+            preset = already[new]
+        else:
+            meta = remapped_meta.get(new) or {}
+            preset = suggest_preset(
+                new,
+                gender=str(meta.get("gender") or ""),
+                age=str(meta.get("age") or ""),
+                personality=str(meta.get("personality") or meta.get("hints") or ""),
+                already=already,
+            )
+        already[new] = normalize_preset_id(preset)
+        remapped_presets[new] = already[new]
+        presets[new] = already[new]
+        presets[_norm_name(new)] = already[new]
+        seg["preset"] = already[new]
+
+    # Expose remapped metadata to the caller.
+    if out_meta is not None:
+        out_meta.clear()
+        out_meta.update(remapped_meta)
+
     for i, seg in enumerate(segs, 1):
         seg["id"] = i
+        seg["preset"] = normalize_preset_id(str(seg.get("preset") or DEFAULT_NARRATOR_PRESET))
         if "tts_text" not in seg:
-            seg["tts_text"] = tts_text(str(seg.get("text") or ""), str(seg.get("type") or "narration"))
+            cleaned = tts_text(str(seg.get("text") or ""), str(seg.get("type") or "narration"))
+            if not has_speakable_text(cleaned):
+                seg["tts_text"] = ""
+                seg["silence_s"] = float(seg.get("silence_s") or DEFAULT_ELLIPSIS_SILENCE_S)
+            else:
+                seg["tts_text"] = cleaned
+                seg["silence_s"] = 0.0
 
     return segs, notes
-
 
 def build_character_table(
     segments: Sequence[Dict[str, Any]],
@@ -659,38 +923,56 @@ def build_character_table(
     presets: Optional[Dict[str, str]] = None,
     extra_meta: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
-    presets = presets or {}
+    presets = {k: normalize_preset_id(v) for k, v in (presets or {}).items()}
     extra_meta = extra_meta or {}
     counts: Counter = Counter()
     first_preset: Dict[str, str] = {}
     for seg in segments:
         if is_scene_break(str(seg.get("text") or "")):
             continue
-        sp = str(seg.get("speaker") or "narrator")
+        sp = str(seg.get("speaker") or "旁白")
         counts[sp] += 1
-        first_preset.setdefault(sp, str(seg.get("preset") or presets.get(_norm_name(sp)) or "narrator"))
+        first_preset.setdefault(
+            sp,
+            normalize_preset_id(str(seg.get("preset") or presets.get(_norm_name(sp)) or DEFAULT_NARRATOR_PRESET)),
+        )
     rows: List[Dict[str, Any]] = []
-    # stable order: narrator, goddess, partner, then others by first appearance
     order = list(first_preset.keys())
+
     def sort_key(name: str) -> Tuple[int, int]:
-        p = first_preset.get(name, "narrator")
-        try:
-            return (PRESET_IDS.index(p) if p in PRESET_IDS else 99, order.index(name))
-        except ValueError:
-            return (99, 0)
+        if name == "旁白":
+            return (0, 0)
+        m = re.fullmatch(r"角色(\d+)", name)
+        if m:
+            return (1, int(m.group(1)))
+        if name == "群众":
+            return (2, 0)
+        return (3, order.index(name) if name in order else 99)
 
     for name in sorted(first_preset, key=sort_key):
-        preset = first_preset[name]
+        preset = normalize_preset_id(first_preset[name])
         info = VOICE_PRESETS.get(preset, {})
         meta = extra_meta.get(name) or extra_meta.get(_norm_name(name)) or {}
+        gender = str(meta.get("gender") or "")
+        age = str(meta.get("age") or "")
+        # Don't copy a preset's own gender/age onto 角色N; those hints must
+        # come from the role analysis. 旁白/群众 may fall back to the preset.
+        if not gender and name in {"旁白", "群众"}:
+            gender = str(info.get("gender") or "")
+        if not age and name in {"旁白", "群众"}:
+            age = str(info.get("age") or "")
+        display = role_display_name(name, gender, age)
+        first_line = first_spoken_line(segments, name)
         rows.append({
             "id": name,
-            "name": meta.get("name") or name,
-            "gender": meta.get("gender") or info.get("gender") or "",
-            "age": meta.get("age") or info.get("age") or "",
+            "name": name,
+            "display_name": display,
+            "gender": gender,
+            "age": age,
             "personality": meta.get("personality") or "",
             "preset": preset,
-            "preset_label": info.get("label") or preset,
+            "preset_label": preset_choice_label(preset),
+            "first_line": first_line,
             "line_count": counts.get(name, 0),
             "ref_wav": meta.get("ref_wav") or "",
         })
@@ -706,13 +988,17 @@ def apply_role_presets(
     for seg in segments:
         s = dict(seg)
         key = _norm_name(str(s.get("speaker") or ""))
-        if key in role_presets or str(s.get("speaker")) in role_presets:
-            preset = role_presets.get(key) or role_presets.get(str(s.get("speaker")))
-            if preset in VOICE_PRESETS:
-                s["preset"] = preset
+        preset = None
+        if key in role_presets:
+            preset = role_presets.get(key)
+        elif str(s.get("speaker")) in role_presets:
+            preset = role_presets.get(str(s.get("speaker")))
+        if preset:
+            s["preset"] = normalize_preset_id(preset)
+        elif s.get("preset"):
+            s["preset"] = normalize_preset_id(str(s.get("preset")))
         out.append(s)
     return out
-
 
 # ---------------------------------------------------------------------------
 # Qwen / Ollama
@@ -720,16 +1006,14 @@ def apply_role_presets(
 
 SYSTEM_PROMPT = """你是中文有声书脚本标注器。只输出一个 JSON 对象，不要 markdown，不要解释。
 格式：
-{"characters":[{"id":"角色名","gender":"男或女或中性","age":"大致年龄或空","personality":"短评"}],"segments":[{"type":"narration或dialogue","speaker":"角色名","text":"原文句子","emotion":"情绪词"}]}
+{"characters":[{"id":"角色1","gender":"男或女或中性","age":"少年/青年/成年/中年/老年/孩童或空","personality":"短评"}],"segments":[{"type":"narration或dialogue","speaker":"旁白或角色1","text":"原文句子","emotion":"情绪词"}]}
 
 硬性规则：
-1. 保留原文，不要改写、不要合并不同引号里的台词，也不要漏句。标题和末尾的“完”可作为 narration。分隔符（如☆☆☆、第X章）单独一条 narration，speaker 为 narrator，text 保持原样。
-2. type=narration：旁白、叙述、场景描写。speaker 一律为 narrator。
-3. type=dialogue：带引号的台词或呼喊。
-4. 引号约定（若正文使用了这些引号）：
-   - 「」是人类/村民/人群的台词，不要标成神或旁白。
-   - 『』是特殊声线（神、内心、非人类等）。若出现分隔符☆☆☆，在此之前的『』属于同一位“主神/主角（特殊）”；之后的『』是两位角色对谈：第1、3、5、7…句仍是那位主神/扮演者，第2、4、6…句是其搭档。
-5. characters 列出旁白之外所有说过话的角色，并尽量标注 gender / age，便于配音。人群用 id=crowd。
+1. 保留原文，不要改写、不要合并不同引号里的台词，也不要漏句、不要省略叙述或拟声。标题和末尾的“完”可作为 narration。分隔符（如☆☆☆、第X章）单独一条 narration，speaker 为「旁白」，text 保持原样。只有省略号、破折号或标点、没有可发音字的片段也要保留为独立 segment，不要丢弃。
+2. type=narration：旁白、叙述、场景描写、未出声的心理活动。speaker 一律为「旁白」。
+3. type=dialogue：带引号的台词、呼喊、对白。说话人只用「角色1」「角色2」……按第一次开口的顺序编号，全书保持一致。不要使用人物真名，也不要使用「角色名」、goddess、villager、partner、crowd、narrator 这类占位词或英文名。
+4. 只要能听出是不同的人在说话，就分别编号；同一人必须始终用同一个编号。第一人称「我」若只是叙述视角，叙述仍归「旁白」；「我」开口说话时，给这个视角人物单独一个角色编号。
+5. characters 只列出开过口的角色（不要包含旁白），id 必须是「角色1」「角色2」这种编号，并尽量标注 gender、age、personality，供默认配音使用。齐声/人群短呼可用 id=「群众」。
 6. emotion 用简短中文，如 焦虑、绝望、坚定、犹豫、恳求、惊讶、狂喜、敬畏、疑惑、挑逗、慌乱、恐惧、满足、俏皮、嗔怪、温柔、平静。
 7. 拟声词（嗯啊、唔呣、哧溜、啾等）保留在 text 里。
 """
@@ -790,7 +1074,7 @@ def _normalize_qwen_segments(raw_segs: Sequence[Any]) -> List[Dict[str, Any]]:
             typ = "dialogue" if quote_kind(text) else "narration"
         out.append({
             "type": typ,
-            "speaker": str(item.get("speaker") or ("narrator" if typ == "narration" else "crowd")),
+            "speaker": str(item.get("speaker") or ("旁白" if typ == "narration" else "群众")),
             "text": text,
             "emotion": str(item.get("emotion") or ""),
         })
@@ -825,7 +1109,15 @@ def analyze_text(
         if cancel_check and cancel_check():
             raise RuntimeError("cancelled")
         log(f"分析第 {i}/{len(chunks)} 段（{len(chunk)} 字）…")
-        user = "请把下面这篇（或其中一段）完整切成 segments。若这是长文的一段，不要重复已出现的标题。\n\n" + chunk
+        seen = "、".join(str(c.get("id") or c.get("name") or "") for c in characters if c) 
+        user = (
+            "请把下面这篇（或其中一段）完整切成 segments。"
+            "说话人只用「旁白」「角色1」「角色2」……按首次开口顺序编号，不要用人物真名。"
+            "若这是长文的一段，同一人必须沿用已出现的编号，不要重复已出现的标题。"
+        )
+        if seen:
+            user += f"已出现的角色：{seen}。\n"
+        user += "\n" + chunk
         parsed = ollama_chat_json(user, model=model, host=host)
         for ch in parsed.get("characters") or []:
             if not isinstance(ch, dict):
@@ -836,15 +1128,19 @@ def analyze_text(
                 characters.append(ch)
         all_segs.extend(_normalize_qwen_segments(parsed.get("segments") or []))
 
-    presets = map_roles_to_presets(
-        [{"id": "narrator", "gender": "中性", "age": "成年", "personality": "说书人"}] + characters
-    )
-    segs, notes = postprocess_segments(all_segs, role_presets=presets)
-    # refresh presets from final segments
-    for s in segs:
-        presets[_norm_name(str(s.get("speaker") or ""))] = str(s.get("preset") or "narrator")
     extra = {str(c.get("id") or c.get("name")): c for c in characters}
-    table = build_character_table(segs, presets=presets, extra_meta=extra)
+    presets = map_roles_to_presets(
+        [{"id": "旁白", "gender": "中性", "age": "成年", "personality": "说书人"}] + characters
+    )
+    remapped: Dict[str, Dict[str, Any]] = {}
+    segs, notes = postprocess_segments(
+        all_segs, role_presets=presets, character_meta=extra, out_meta=remapped
+    )
+    for s in segs:
+        presets[_norm_name(str(s.get("speaker") or ""))] = normalize_preset_id(
+            str(s.get("preset") or DEFAULT_NARRATOR_PRESET)
+        )
+    table = build_character_table(segs, presets=presets, extra_meta=remapped)
     script = {
         "title": title,
         "model_used": model,
@@ -869,14 +1165,19 @@ def script_from_parts(
 ) -> Dict[str, Any]:
     """Build a script dict from already-split segments (tests / resume)."""
     title = title or title_from_text(text)
-    presets = map_roles_to_presets(list(characters or []) + [
-        {"id": "narrator", "gender": "中性", "age": "成年"}
-    ])
-    segs, notes = postprocess_segments(segments, role_presets=presets)
-    for s in segs:
-        presets[_norm_name(str(s.get("speaker") or ""))] = str(s.get("preset") or "narrator")
     extra = {str(c.get("id") or c.get("name")): c for c in (characters or [])}
-    table = build_character_table(segs, presets=presets, extra_meta=extra)
+    presets = map_roles_to_presets(list(characters or []) + [
+        {"id": "旁白", "gender": "中性", "age": "成年", "personality": "说书人"}
+    ])
+    remapped: Dict[str, Dict[str, Any]] = {}
+    segs, notes = postprocess_segments(
+        segments, role_presets=presets, character_meta=extra, out_meta=remapped
+    )
+    for s in segs:
+        presets[_norm_name(str(s.get("speaker") or ""))] = normalize_preset_id(
+            str(s.get("preset") or DEFAULT_NARRATOR_PRESET)
+        )
+    table = build_character_table(segs, presets=presets, extra_meta=remapped)
     return {
         "title": title,
         "model_used": model_used,
@@ -953,7 +1254,13 @@ def preset_ref_wav(preset_id: str, script: Dict[str, Any], tts_root: Path) -> Pa
             p = Path(str(row["ref_wav"]))
             if p.is_file():
                 return p
-    refs = script.get("preset_refs") or {}
+    refs = migrate_preset_refs(script.get("preset_refs") or {})
+    pid = normalize_preset_id(preset_id)
+    if refs.get(pid):
+        p = Path(str(refs[pid]))
+        if p.is_file():
+            return p
+    # also try the raw id in case a custom key was stored as-is
     if refs.get(preset_id):
         p = Path(str(refs[preset_id]))
         if p.is_file():

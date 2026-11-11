@@ -66,37 +66,34 @@ RAIN = """饱受旱灾折磨的世界向女神大人祈雨的故事
 
 
 def _qwen_like_rain_segments():
-    """Simulate a slightly messy Qwen output for the rain excerpt."""
+    """Simulate a slightly messy Qwen output for the rain excerpt, with real names."""
     return [
-        {"type": "narration", "speaker": "narrator", "text": "饱受旱灾折磨的世界向女神大人祈雨的故事", "emotion": ""},
-        {"type": "dialogue", "speaker": "villager_elder", "text": "「这干旱要持续到什么时候啊…」", "emotion": "焦虑"},
-        {"type": "dialogue", "speaker": "villager_woman", "text": "「这样下去庄稼长不出来…我们全都会饿死的啊…」", "emotion": "绝望"},
-        {"type": "narration", "speaker": "narrator", "text": "某个世界的某个国家。", "emotion": ""},
-        {"type": "dialogue", "speaker": "villager_youth", "text": "「看来只能举行祈雨仪式了！」", "emotion": "坚定"},
-        {"type": "dialogue", "speaker": "villager_woman", "text": "「可、可是传说那是禁忌…」", "emotion": "恐惧"},
-        # Intentionally wrong: human quotes tagged as goddess
-        {"type": "dialogue", "speaker": "goddess", "text": "「刚、刚才的声音是！？」", "emotion": "疑惑"},
-        {"type": "dialogue", "speaker": "crowd", "text": "「！？」", "emotion": "惊讶"},
-        {"type": "dialogue", "speaker": "goddess", "text": "『…既然你们都这么诚心请求了，那就没办法了呢。』", "emotion": "宠溺"},
-        {"type": "dialogue", "speaker": "goddess", "text": "『所以？你们是为了祈雨才呼唤我的，没错吧？』", "emotion": "从容"},
-        {"type": "dialogue", "speaker": "goddess", "text": "『刚才还在跟人舌吻，所以可能会有点黏糊糊的…哎，算啦。』", "emotion": "俏皮"},
-        {"type": "dialogue", "speaker": "crowd", "text": "「…？」", "emotion": "疑惑"},
-        {"type": "dialogue", "speaker": "goddess", "text": "『那么，要来咯～嗯，唔呣唔呣…』", "emotion": "挑逗"},
-        {"type": "dialogue", "speaker": "goddess", "text": "『嗯啊…呵呵❤整个大陆都变得黏糊糊的了…不过这样一来水分应该够了吧♡』", "emotion": "满足"},
-        {"type": "narration", "speaker": "narrator", "text": "☆　☆　☆", "emotion": ""},
-        # Epilogue: Qwen marks everyone as goddess
-        {"type": "dialogue", "speaker": "goddess", "text": "『欸，怎么样？我扮演“女神大人”的风范♪』", "emotion": "俏皮"},
-        {"type": "dialogue", "speaker": "goddess", "text": "『超级色哦…不过刚才那些，有一半左右都是我的口水吧？』", "emotion": "嗔怪"},
-        {"type": "dialogue", "speaker": "goddess", "text": "『啊哈，好像是呢❤那下次我们两个人一边亲亲，一边去弄坏别的世界吧❤❤』", "emotion": "挑逗"},
-        {"type": "dialogue", "speaker": "goddess", "text": "『你那“回应祈雨”的借口去哪了？』", "emotion": "疑惑"},
-        {"type": "dialogue", "speaker": "goddess", "text": "『诶嘿❤』", "emotion": "俏皮"},
-        {"type": "dialogue", "speaker": "goddess", "text": "『…真拿你没办法。看在你可爱的份上就原谅你啦。啾❤』", "emotion": "宠溺"},
-        {"type": "dialogue", "speaker": "goddess", "text": "『啾～❤』", "emotion": "亲昵"},
-        {"type": "narration", "speaker": "narrator", "text": "完", "emotion": ""},
-        # Individual line dumped on crowd (should be rotated)
-        {"type": "dialogue", "speaker": "crowd", "text": "「快通知居民逃跑…」", "emotion": "恐惧"},
-        {"type": "dialogue", "speaker": "crowd", "text": "「怎么可能来得及啊…！！」", "emotion": "恐惧"},
-        {"type": "dialogue", "speaker": "crowd", "text": "「难道我们注定要灭亡吗…」", "emotion": "绝望"},
+        {"type": "narration", "speaker": "旁白", "text": "饱受旱灾折磨的世界向女神大人祈雨的故事", "emotion": ""},
+        {"type": "dialogue", "speaker": "老村长", "text": "「这干旱要持续到什么时候啊…」", "emotion": "焦虑"},
+        {"type": "dialogue", "speaker": "农妇", "text": "「这样下去庄稼长不出来…我们全都会饿死的啊…」", "emotion": "绝望"},
+        {"type": "narration", "speaker": "旁白", "text": "某个世界的某个国家。", "emotion": ""},
+        {"type": "dialogue", "speaker": "小伙子", "text": "「看来只能举行祈雨仪式了！」", "emotion": "坚定"},
+        {"type": "dialogue", "speaker": "农妇", "text": "「可、可是传说那是禁忌…」", "emotion": "恐惧"},
+        {"type": "dialogue", "speaker": "小伙子", "text": "「刚、刚才的声音是！？」", "emotion": "疑惑"},
+        {"type": "dialogue", "speaker": "群众", "text": "「！？」", "emotion": "惊讶"},
+        {"type": "dialogue", "speaker": "女神大人", "text": "『…既然你们都这么诚心请求了，那就没办法了呢。』", "emotion": "宠溺"},
+        {"type": "dialogue", "speaker": "女神大人", "text": "『所以？你们是为了祈雨才呼唤我的，没错吧？』", "emotion": "从容"},
+        {"type": "dialogue", "speaker": "女神大人", "text": "『刚才还在跟人舌吻，所以可能会有点黏糊糊的…哎，算啦。』", "emotion": "俏皮"},
+        {"type": "dialogue", "speaker": "群众", "text": "「…？」", "emotion": "疑惑"},
+        {"type": "dialogue", "speaker": "女神大人", "text": "『那么，要来咯～嗯，唔呣唔呣…』", "emotion": "挑逗"},
+        {"type": "dialogue", "speaker": "女神大人", "text": "『嗯啊…呵呵❤整个大陆都变得黏糊糊的了…不过这样一来水分应该够了吧♡』", "emotion": "满足"},
+        {"type": "narration", "speaker": "旁白", "text": "☆　☆　☆", "emotion": ""},
+        {"type": "dialogue", "speaker": "女神大人", "text": "『欸，怎么样？我扮演“女神大人”的风范♪』", "emotion": "俏皮"},
+        {"type": "dialogue", "speaker": "搭档", "text": "『超级色哦…不过刚才那些，有一半左右都是我的口水吧？』", "emotion": "嗔怪"},
+        {"type": "dialogue", "speaker": "女神大人", "text": "『啊哈，好像是呢❤那下次我们两个人一边亲亲，一边去弄坏别的世界吧❤❤』", "emotion": "挑逗"},
+        {"type": "dialogue", "speaker": "搭档", "text": "『你那“回应祈雨”的借口去哪了？』", "emotion": "疑惑"},
+        {"type": "dialogue", "speaker": "女神大人", "text": "『诶嘿❤』", "emotion": "俏皮"},
+        {"type": "dialogue", "speaker": "搭档", "text": "『…真拿你没办法。看在你可爱的份上就原谅你啦。啾❤』", "emotion": "宠溺"},
+        {"type": "dialogue", "speaker": "女神大人", "text": "『啾～❤』", "emotion": "亲昵"},
+        {"type": "narration", "speaker": "旁白", "text": "完", "emotion": ""},
+        {"type": "dialogue", "speaker": "群众", "text": "「快通知居民逃跑…」", "emotion": "恐惧"},
+        {"type": "dialogue", "speaker": "群众", "text": "「怎么可能来得及啊…！！」", "emotion": "恐惧"},
+        {"type": "dialogue", "speaker": "群众", "text": "「难道我们注定要灭亡吗…」", "emotion": "绝望"},
     ]
 
 
@@ -104,12 +101,28 @@ def test_title_from_text():
     assert nt.title_from_text(RAIN).startswith("饱受旱灾")
     assert nt.title_from_text("\n\n完\n") == "未命名"
     assert nt.title_from_text("") == "未命名"
+    long_line = "伴随着恶梦般的声音，天花板整体被光芒包围。"
+    title = nt.title_from_text(long_line)
+    assert title == "伴随着恶梦般的声音"
+    assert len(title) <= 20
+    assert "，" not in title
+    # already short
+    assert nt.title_from_text("短标题") == "短标题"
+    # no mid-punctuation: hard trim and strip trailing punct
+    long = "这是一段没有逗号的超长标题文字还在继续往后写"
+    trimmed = nt.title_from_text(long)
+    assert len(trimmed) <= 20
+    assert trimmed.startswith("这是一段没有逗号")
+    # Windows-illegal characters are handled by safe_filename, not the title itself
+    assert ":" not in nt.safe_filename(nt.title_from_text("章节: 禁忌仪式？"))
 
 
 def test_safe_filename_strips_invalid():
     assert ":" not in nt.safe_filename("A:B/C*|?<>")
+    assert "?" not in nt.safe_filename("A:B/C*|?<>")
     assert nt.safe_filename("   ") == "untitled"
     assert nt.safe_filename("好  故事") == "好 故事"
+    assert nt.safe_filename("hello.") == "hello"
 
 
 def test_read_text_file_utf8_and_gbk(tmp_path):
@@ -125,7 +138,6 @@ def test_read_text_file_utf8_and_gbk(tmp_path):
 
 
 def test_chunk_text_splits_chapters_and_long_paragraphs():
-    # Short texts stay in one request — chapter split only kicks in when over the cap.
     short_pair = "前言一段。\n\n☆　☆　☆\n\n后记一段。"
     assert nt.chunk_text_for_qwen(short_pair, max_chars=200) == [short_pair.strip()]
 
@@ -153,6 +165,19 @@ def test_tts_text_strips_emoji_quotes_and_gasps():
     assert nt.tts_text("某个世界的某个国家。", typ="narration") == "某个世界的某个国家。"
 
 
+def test_has_speakable_text_keeps_interjections_skips_ellipsis():
+    assert nt.has_speakable_text("嘿——……")
+    assert nt.has_speakable_text("「嘿——……」")
+    assert nt.has_speakable_text("好可爱呢")
+    assert not nt.has_speakable_text("………")
+    assert not nt.has_speakable_text("「………♡」")
+    assert not nt.has_speakable_text("——…")
+    assert not nt.has_speakable_text("♪♡…")
+    # gasp map turns ！？ into 啊？, which is speakable after tts_text
+    assert nt.has_speakable_text(nt.tts_text("「！？」"))
+    assert not nt.has_speakable_text(nt.tts_text("「………♡」"))
+
+
 def test_quote_kind_and_scene_break():
     assert nt.quote_kind("「你好」") == "corner"
     assert nt.quote_kind("『你好』") == "book"
@@ -164,59 +189,111 @@ def test_quote_kind_and_scene_break():
     assert not nt.is_choral_or_gasp("「快通知居民逃跑…」")
 
 
+def test_preset_choice_label_includes_description():
+    label = nt.preset_choice_label("female_mature")
+    assert label.startswith("御姐女声")
+    assert "—" in label
+    assert "慵懒" in label or "调侃" in label
+    # legacy id
+    assert "御姐" in nt.preset_choice_label("goddess")
+    assert "浑厚" in nt.preset_choice_label("male_deep") or "沉稳" in nt.preset_choice_label("male_deep")
+
+
+def test_normalize_and_migrate_legacy_presets():
+    assert nt.normalize_preset_id("goddess") == "female_mature"
+    assert nt.normalize_preset_id("partner") == "female_lively"
+    assert nt.normalize_preset_id("narrator") == "narrator_storyteller"
+    assert nt.normalize_preset_id("villager_elder") == "male_elder"
+    assert nt.normalize_preset_id("villager_youth") == "male_young"
+    assert nt.normalize_preset_id("villager_woman") == "female_gentle"
+    assert nt.normalize_preset_id("female_cool") == "female_cool"
+    assert nt.normalize_preset_id("") == "narrator_storyteller"
+    refs = nt.migrate_preset_refs({
+        "goddess": "D:/a.wav",
+        "narrator": "",
+        "female_mature": "D:/new.wav",
+        "villager_youth": "D:/b.wav",
+    })
+    assert refs == {"female_mature": "D:/new.wav", "male_young": "D:/b.wav"}
+
+
 def test_suggest_preset_by_gender_age_and_is_stable():
     already = {}
-    assert nt.suggest_preset("旁白", already=already) == "narrator"
-    already["旁白"] = "narrator"
-    assert nt.suggest_preset("女神大人", gender="女", age="成熟", already=already) == "goddess"
-    already["女神大人"] = "goddess"
-    assert nt.suggest_preset("搭档", gender="女", already=already) == "partner"
-    already["搭档"] = "partner"
-    assert nt.suggest_preset("老村长", gender="男", age="年长", already=already) == "villager_elder"
-    assert nt.suggest_preset("小伙子", gender="男", age="青年", already=already) == "villager_youth"
-    assert nt.suggest_preset("姑娘", gender="女", age="青年", already=already) == "villager_woman"
+    assert nt.suggest_preset("旁白", already=already) == "narrator_storyteller"
+    already["旁白"] = "narrator_storyteller"
+    assert nt.suggest_preset("女神大人", gender="女", age="成熟", already=already) == "female_mature"
+    already["女神大人"] = "female_mature"
+    assert nt.suggest_preset("搭档", gender="女", age="年轻", personality="俏皮", already=already) == "female_lively"
+    already["搭档"] = "female_lively"
+    assert nt.suggest_preset("老村长", gender="男", age="年长", already=already) == "male_elder"
+    assert nt.suggest_preset("小伙子", gender="男", age="青年", already=already) == "male_young"
+    assert nt.suggest_preset("高中生少年", gender="男", age="少年", already=already) == "male_boy"
+    assert nt.suggest_preset("女大学生", gender="女", age="青年", personality="兴致勃勃", already=already) in {
+        "female_lively", "female_gentle", "female_cool"
+    }
+    assert nt.suggest_preset("清冷的少女", gender="女", age="少女", personality="清冷", already=already) == "female_cool"
     assert nt.suggest_preset("人群", already=already) == "crowd"
-    # consistency: same name always wins
-    already["老村长"] = "villager_elder"
-    assert nt.suggest_preset("老村长", gender="女", already=already) == "villager_elder"
+    assert nt.suggest_preset("小孩", gender="女", age="孩童", already=already) == "child"
+    already["老村长"] = "male_elder"
+    assert nt.suggest_preset("老村长", gender="女", already=already) == "male_elder"
 
 
-def test_postprocess_fixes_quotes_epilogue_and_rotates_crowd():
+def test_postprocess_numbers_roles_in_first_appearance_order():
     chars = [
-        {"id": "narrator", "gender": "中性"},
-        {"id": "goddess", "gender": "女", "age": "成熟", "personality": "御姐"},
-        {"id": "partner", "gender": "女", "age": "年轻", "personality": "俏皮"},
+        {"id": "旁白", "gender": "中性"},
+        {"id": "女神大人", "gender": "女", "age": "成熟", "personality": "御姐"},
+        {"id": "搭档", "gender": "女", "age": "年轻", "personality": "俏皮"},
+        {"id": "老村长", "gender": "男", "age": "年长"},
+        {"id": "农妇", "gender": "女", "age": "青年"},
+        {"id": "小伙子", "gender": "男", "age": "青年"},
     ]
+    extra = {c["id"]: c for c in chars}
     presets = nt.map_roles_to_presets(chars)
-    segs, notes = nt.postprocess_segments(_qwen_like_rain_segments(), role_presets=presets)
-    by_text = {nt.strip_wrapping_quotes(s["text"])[:8]: s for s in segs}
+    remapped = {}
+    segs, notes = nt.postprocess_segments(
+        _qwen_like_rain_segments(), role_presets=presets, character_meta=extra, out_meta=remapped
+    )
 
-    # 「」 must not stay on goddess
-    stammer = next(s for s in segs if "刚才的声音" in s["text"])
-    assert stammer["preset"] in nt._VILLAGER_CYCLE or stammer["preset"] == "crowd"
-    assert stammer["preset"] != "goddess"
+    # Speakers become 旁白 / 角色N / 群众 — never raw names or legacy ids.
+    speakers = {s["speaker"] for s in segs if not nt.is_scene_break(s["text"])}
+    assert "旁白" in speakers
+    assert "角色1" in speakers
+    assert "女神大人" not in speakers
+    assert "老村长" not in speakers
+    assert "goddess" not in speakers
+    assert not any(str(s).startswith("villager_") for s in speakers)
 
-    # gasps stay crowd
-    gasp = next(s for s in segs if s["text"].strip() in {"「！？」", "「…？」"} or nt.strip_wrapping_quotes(s["text"]) in {"！？", "…？"})
-    # there are two gasps; both crowd
+    # First-appearance order from the fixture: 老村长, 农妇, 小伙子, 女神大人, 搭档.
+    firsts = []
+    seen = set()
+    for s in segs:
+        sp = s["speaker"]
+        if sp in {"旁白", "群众"} or nt.is_scene_break(s["text"]):
+            continue
+        if sp not in seen:
+            seen.add(sp)
+            firsts.append((sp, s["preset"], s["text"]))
+    assert [sp for sp, _, _ in firsts] == ["角色1", "角色2", "角色3", "角色4", "角色5"]
+    by_id = {sp: preset for sp, preset, _ in firsts}
+    assert by_id["角色1"] == "male_elder"       # 老村长 / 年长
+    assert by_id["角色2"] in {"female_lively", "female_gentle"}  # 农妇 / 青年女
+    assert by_id["角色3"] == "male_young"       # 小伙子
+    assert by_id["角色4"] == "female_mature"    # 女神大人 / 成熟御姐
+    assert by_id["角色5"] == "female_lively"    # 搭档 / 年轻俏皮
+
+    grant = next(s for s in segs if "诚心请求" in s["text"])
+    assert grant["speaker"] == "角色4"
+    assert grant["preset"] == "female_mature"
+
+    partner = next(s for s in segs if "真拿你没办法" in s["text"])
+    assert partner["speaker"] == "角色5"
+    assert partner["preset"] == "female_lively"
+
+    # gasps stay on 群众 / crowd
     for s in segs:
         if nt.is_choral_or_gasp(s["text"]) and nt.quote_kind(s["text"]) == "corner":
             assert s["preset"] == "crowd", s
-
-    # pre-break book quotes are goddess
-    grant = next(s for s in segs if "诚心请求" in s["text"])
-    assert grant["preset"] == "goddess"
-
-    # epilogue alternation: 1 goddess, 2 partner, 3 goddess, 4 partner, 5 goddess, 6 partner, 7 goddess
-    epi = [s for s in segs if "☆" not in s["text"] and nt.quote_kind(s["text"]) == "book"]
-    # include pre-break book quotes too; isolate after scene break
-    idx = next(i for i, s in enumerate(segs) if nt.is_scene_break(s["text"]))
-    epi = [s for s in segs[idx + 1 :] if nt.quote_kind(s.get("text") or "") == "book"]
-    assert len(epi) == 7
-    expected = ["goddess", "partner", "goddess", "partner", "goddess", "partner", "goddess"]
-    assert [s["preset"] for s in epi] == expected
-    assert "真拿你没办法" in epi[5]["text"]
-    assert epi[5]["preset"] == "partner"
+            assert s["speaker"] == "群众"
 
     # emoji stripped for TTS, 拟声 retained
     gooey = next(s for s in segs if "水分应该够了" in s["text"])
@@ -224,42 +301,66 @@ def test_postprocess_fixes_quotes_epilogue_and_rotates_crowd():
     assert "❤" not in gooey["tts_text"] and "♡" not in gooey["tts_text"]
     assert "嗯啊" in gooey["tts_text"]
 
-    # crowd rotation for the three long lines at the end (cycle may already
-    # have started earlier when a mis-tagged 「」 line consumed a villager slot)
-    rotated = [s for s in segs if "快通知居民" in s["text"] or "来得及" in s["text"] or "注定要灭亡" in s["text"]]
-    assert len(rotated) == 3
-    order = [s["preset"] for s in rotated]
-    assert all(p in nt._VILLAGER_CYCLE for p in order)
-    assert len(set(order)) == 3
-    start = nt._VILLAGER_CYCLE.index(order[0])
-    assert order == [nt._VILLAGER_CYCLE[(start + i) % 3] for i in range(3)]
+    # Distinct 群众 sentences stay 群众 (one crowd voice), not 路人_N.
+    crowd_lines = [s for s in segs if "快通知居民" in s["text"] or "来得及" in s["text"] or "注定要灭亡" in s["text"]]
+    assert len(crowd_lines) == 3
+    assert all(s["speaker"] == "群众" and s["preset"] == "crowd" for s in crowd_lines)
 
-    # scene break has empty tts_text
     br = next(s for s in segs if nt.is_scene_break(s["text"]))
     assert br["tts_text"] == ""
     assert br["type"] == "narration"
+    assert br["speaker"] == "旁白"
 
-    # 完 is narrator / 收束
     end = next(s for s in segs if s["text"].strip() == "完")
-    assert end["preset"] == "narrator"
+    assert end["preset"] == "narrator_storyteller"
+    assert end["speaker"] == "旁白"
     assert end["emotion"] == "收束"
 
-    table = nt.build_character_table(segs, presets=presets)
-    ids = {r["id"] for r in table}
-    assert "goddess" in ids or any(r["preset"] == "goddess" for r in table)
-    assert any(r["preset"] == "partner" for r in table)
+    table = nt.build_character_table(segs, presets=presets, extra_meta=remapped)
+    ids = [r["id"] for r in table]
+    assert ids[0] == "旁白"
+    assert "角色1" in ids and "角色4" in ids
+    row4 = next(r for r in table if r["id"] == "角色4")
+    assert row4["display_name"] == "角色4（女，成熟）"
+    assert "诚心请求" in row4["first_line"] or "没办法" in (next(r for r in table if r["id"] == "角色5")["first_line"])
+    assert "—" in row4["preset_label"] and "御姐" in row4["preset_label"]
+    assert all(r["preset"] in nt.VOICE_PRESETS for r in table)
 
 
-def test_apply_role_presets_respects_user_edits():
+def test_postprocess_ellipsis_becomes_silence_keeps_short_interjections():
+    segs, _ = nt.postprocess_segments([
+        {"type": "dialogue", "speaker": "女大学生", "text": "「嘿——……」", "emotion": "兴致勃勃"},
+        {"type": "dialogue", "speaker": "女大学生", "text": "「………♡」", "emotion": "享受"},
+        {"type": "dialogue", "speaker": "女大学生", "text": "「………」", "emotion": "平静"},
+        {"type": "narration", "speaker": "旁白", "text": "伴随着绝望感。", "emotion": "绝望"},
+    ], role_presets={"女大学生": "female_lively", "旁白": "narrator_storyteller"})
+    interjection = next(s for s in segs if "嘿" in s["text"])
+    assert interjection["tts_text"] == "嘿——……"
+    assert not interjection.get("silence_s")
+
+    silent = [s for s in segs if "………" in s["text"]]
+    assert len(silent) == 2
+    for s in silent:
+        assert s["tts_text"] == ""
+        assert s["silence_s"] == pytest.approx(0.6)
+
+    # pending_segments must skip silence-only and still include the interjection
+    pending = nt.pending_segments(segs, Path("/tmp/does-not-exist-segments"))
+    texts = [s["tts_text"] for s in pending]
+    assert "嘿——……" in texts
+    assert "伴随着绝望感。" in texts
+    assert all(t.strip() for t in texts)
+
+
+def test_apply_role_presets_respects_user_edits_and_legacy_ids():
     segs = [
-        {"id": 1, "type": "dialogue", "speaker": "林姐", "text": "『过来。』", "preset": "goddess", "tts_text": "过来。"},
-        {"id": 2, "type": "dialogue", "speaker": "小妹", "text": "『好呀。』", "preset": "partner", "tts_text": "好呀。"},
+        {"id": 1, "type": "dialogue", "speaker": "林姐", "text": "『过来。』", "preset": "female_mature", "tts_text": "过来。"},
+        {"id": 2, "type": "dialogue", "speaker": "小妹", "text": "『好呀。』", "preset": "female_lively", "tts_text": "好呀。"},
     ]
-    out = nt.apply_role_presets(segs, {"林姐": "partner", "小妹": "villager_woman"})
-    assert out[0]["preset"] == "partner"
-    assert out[1]["preset"] == "villager_woman"
-    # original list not mutated
-    assert segs[0]["preset"] == "goddess"
+    out = nt.apply_role_presets(segs, {"林姐": "female_lively", "小妹": "villager_woman"})
+    assert out[0]["preset"] == "female_lively"
+    assert out[1]["preset"] == "female_gentle"
+    assert segs[0]["preset"] == "female_mature"
 
 
 def test_pending_segments_skips_existing_and_breaks(tmp_path):
@@ -267,6 +368,7 @@ def test_pending_segments_skips_existing_and_breaks(tmp_path):
         {"id": 1, "text": "☆　☆　☆", "type": "narration", "tts_text": ""},
         {"id": 2, "text": "「你好」", "type": "dialogue", "tts_text": "你好"},
         {"id": 3, "text": "「再见」", "type": "dialogue", "tts_text": "再见"},
+        {"id": 4, "text": "「………」", "type": "dialogue", "tts_text": "", "silence_s": 0.6},
     ]
     d = tmp_path / "segments"
     d.mkdir()
@@ -279,10 +381,13 @@ def test_output_paths_and_build_instruct():
     paths = nt.output_paths(Path("D:/out"), "我的故事")
     assert paths["mp3"].name == "我的故事.mp3"
     assert paths["script"].name == "script.json"
-    inst = nt.build_instruct("goddess", "挑逗")
+    inst = nt.build_instruct("female_mature", "挑逗")
     assert "御姐" in inst
     assert "轻佻" in inst
     assert inst.endswith("<|endofprompt|>")
+    # legacy id still builds the same 御姐 instruct
+    assert "御姐" in nt.build_instruct("goddess", "挑逗")
+    assert nt.build_instruct("narrator_storyteller", "平静").endswith("<|endofprompt|>")
     assert nt.build_instruct("narrator", "平静").endswith("<|endofprompt|>")
 
 
@@ -291,14 +396,23 @@ def test_script_from_parts_roundtrip():
         RAIN,
         _qwen_like_rain_segments(),
         title=None,
-        characters=[{"id": "goddess", "gender": "女", "age": "成熟"}],
+        characters=[
+            {"id": "女神大人", "gender": "女", "age": "成熟", "personality": "御姐"},
+            {"id": "搭档", "gender": "女", "age": "年轻", "personality": "俏皮"},
+        ],
         model_used="qwen2.5:14b",
     )
     assert script["title"].startswith("饱受旱灾")
+    assert len(script["title"]) <= 20
     assert script["segments"]
     assert script["role_presets"]
-    # coverage: every source paragraph need not match this messy fixture;
-    # but json is serializable and ids are unique.
+    assert "goddess" not in script["role_presets"]
+    assert "女神大人" not in script["role_presets"]
+    # 女神大人 is the 4th speaking role in the fixture
+    assert script["role_presets"].get("角色4") == "female_mature"
+    row = next(r for r in script["characters"] if r["id"] == "角色4")
+    assert "（女" in row["display_name"]
+    assert "—" in row["preset_label"]
     json.dumps(script, ensure_ascii=False)
     ids = [s["id"] for s in script["segments"]]
     assert ids == list(range(1, len(ids) + 1))

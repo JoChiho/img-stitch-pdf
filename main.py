@@ -1250,13 +1250,24 @@ def set_tts_export_wav_config(value: bool) -> bool:
 
 def get_tts_preset_refs_config() -> dict:
     raw = load_config().get("tts_preset_refs")
-    if isinstance(raw, dict):
-        return {str(k): str(v) for k, v in raw.items() if v}
-    return {}
+    if not isinstance(raw, dict):
+        return {}
+    refs = {str(k): str(v) for k, v in raw.items() if v}
+    try:
+        import novel_tts as _nt
+        refs = _nt.migrate_preset_refs(refs)
+    except Exception:
+        pass
+    return refs
 
 
 def set_tts_preset_refs_config(refs: dict) -> dict:
     clean = {str(k): str(v) for k, v in (refs or {}).items() if v}
+    try:
+        import novel_tts as _nt
+        clean = _nt.migrate_preset_refs(clean)
+    except Exception:
+        pass
     data = load_config()
     data["tts_preset_refs"] = clean
     save_config(data)

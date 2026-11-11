@@ -134,7 +134,8 @@ def test_tts_config_defaults_and_roundtrip(cfg):
     assert main.set_tts_export_wav_config(True) is True
     assert main.get_tts_export_wav_config() is True
     refs = main.set_tts_preset_refs_config({"goddess": str(cfg / "g.wav"), "narrator": ""})
-    assert refs == {"goddess": str(cfg / "g.wav")}
+    # legacy goddess key is migrated to the generic 御姐 preset
+    assert refs == {"female_mature": str(cfg / "g.wav")}
     assert main.get_tts_preset_refs_config() == refs
     # other settings survive
     main.set_ui_last_tab_config("tts")

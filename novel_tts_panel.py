@@ -61,7 +61,7 @@ def bind(ns: dict) -> None:
 def _make_panel_class():
     class NovelTtsPanel(ToolPanel):  # type: ignore[misc,valid-type]
         TAB_TITLE = "小说朗读"
-        PRESET_LABELS = [(pid, info["label"]) for pid, info in nt.VOICE_PRESETS.items()]
+        PRESET_LABELS = [(pid, nt.preset_choice_label(pid)) for pid in nt.VOICE_PRESETS]
 
         def __init__(self, master, app) -> None:
             super().__init__(master, app)
@@ -278,7 +278,8 @@ def _make_panel_class():
             self._role_rows = []
             header = ttk.Frame(self._role_inner, style="Card.TFrame")
             header.pack(fill=tk.X)
-            ttk.Label(header, text="角色", style="Muted.TLabel", width=16).pack(side=tk.LEFT)
+            ttk.Label(header, text="角色", style="Muted.TLabel", width=18).pack(side=tk.LEFT)
+            ttk.Label(header, text="首句", style="Muted.TLabel", width=22).pack(side=tk.LEFT)
             ttk.Label(header, text="句数", style="Muted.TLabel", width=6).pack(side=tk.LEFT)
             ttk.Label(header, text="声线", style="Muted.TLabel").pack(side=tk.LEFT)
             labels = [lab for _pid, lab in self.PRESET_LABELS]
@@ -291,15 +292,18 @@ def _make_panel_class():
             for row in rows:
                 fr = ttk.Frame(self._role_inner, style="Card.TFrame")
                 fr.pack(fill=tk.X, pady=1)
-                ttk.Label(fr, text=str(row.get("name") or row.get("id") or ""), style="Card.TLabel", width=16).pack(
-                    side=tk.LEFT
-                )
+                display = str(row.get("display_name") or row.get("name") or row.get("id") or "")
+                ttk.Label(fr, text=display, style="Card.TLabel", width=18).pack(side=tk.LEFT)
+                first = str(row.get("first_line") or "").replace("\n", " ")
+                if len(first) > 20:
+                    first = first[:20] + "…"
+                ttk.Label(fr, text=first, style="Muted.TLabel", width=22).pack(side=tk.LEFT)
                 ttk.Label(fr, text=str(row.get("line_count") or 0), style="Card.TLabel", width=6).pack(side=tk.LEFT)
-                preset = row.get("preset") or "narrator"
-                label = nt.VOICE_PRESETS.get(preset, {}).get("label") or preset
+                preset = nt.normalize_preset_id(row.get("preset") or nt.DEFAULT_NARRATOR_PRESET)
+                label = nt.preset_choice_label(preset)
                 var = tk.StringVar(value=label)
-                cb = ttk.Combobox(fr, textvariable=var, values=labels, state="readonly", width=28)
-                cb.pack(side=tk.LEFT)
+                cb = ttk.Combobox(fr, textvariable=var, values=labels, state="readonly", width=44)
+                cb.pack(side=tk.LEFT, fill=tk.X, expand=True)
                 rec = {"id": row.get("id"), "var": var, "id_by_label": id_by_label}
                 self._role_rows.append(rec)
 
@@ -540,7 +544,7 @@ def _make_panel_class():
                 for row in script.get("characters") or []:
                     if row.get("id") in mapping:
                         row["preset"] = mapping[row["id"]]
-                        row["preset_label"] = nt.VOICE_PRESETS.get(mapping[row["id"]], {}).get("label") or row["preset"]
+                        row["preset_label"] = nt.preset_choice_label(mapping[row["id"]])
             refs = self._collect_preset_refs()
             script["preset_refs"] = refs
             self._save_preset_refs()
@@ -571,6 +575,12 @@ def _make_panel_class():
             paths = nt.output_paths(out_dir, script["title"])
             paths["folder"].mkdir(parents=True, exist_ok=True)
             paths["segments"].mkdir(parents=True, exist_ok=True)
+            try:
+                src = self._get_text()
+                if src and src.strip():
+                    (paths["folder"] / "source.txt").write_text(src, encoding="utf-8")
+            except OSError:
+                pass
             if paths["cancel"].is_file():
                 try:
                     paths["cancel"].unlink()
