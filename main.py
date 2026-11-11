@@ -743,6 +743,42 @@ def apply_ollama_model_to_runtime(model: Optional[str] = None) -> str:
     return chosen
 
 
+def get_novel_tts_ollama_model_config() -> Optional[str]:
+    """Return persisted ``novel_tts_ollama_model`` from config.json, or None if unset."""
+    raw = load_config().get("novel_tts_ollama_model")
+    if raw is None or raw == "":
+        return None
+    return str(raw).strip() or None
+
+
+def set_novel_tts_ollama_model_config(model: str) -> str:
+    """Persist ``novel_tts_ollama_model``; does not touch OCR ``ollama_model``."""
+    name = (model or "").strip() or DEFAULT_OLLAMA_MODEL
+    data = load_config()
+    data["novel_tts_ollama_model"] = name
+    save_config(data)
+    return name
+
+
+def resolve_novel_tts_ollama_model_choice(available: Optional[Sequence[str]] = None) -> str:
+    """Pick 小说朗读 model: novel_tts_ollama_model then qwen2.5:14b.
+
+    Never inherits the OCR/translation ``ollama_model``. On first use (key unset),
+    persists the 14b default so a leftover 32b translation model is not reused.
+    """
+    names = list(available) if available is not None else list_ollama_models_for_ui()
+    cfg = get_novel_tts_ollama_model_config()
+    if cfg is None:
+        cfg = DEFAULT_OLLAMA_MODEL
+        set_novel_tts_ollama_model_config(cfg)
+    if not names or cfg in names:
+        return cfg
+    for n in names:
+        if n.startswith(cfg) or cfg in n:
+            return n
+    return cfg
+
+
 
 
 def ensure_default_output_dir() -> Path:
@@ -3105,9 +3141,9 @@ def _init_novel_tts_panel():
         "filedialog": filedialog,
         "messagebox": messagebox,
         "ToolPanel": ToolPanel,
-        "resolve_ollama_model_choice": resolve_ollama_model_choice,
+        "resolve_novel_tts_ollama_model_choice": resolve_novel_tts_ollama_model_choice,
         "list_ollama_models_for_ui": list_ollama_models_for_ui,
-        "set_ollama_model_config": set_ollama_model_config,
+        "set_novel_tts_ollama_model_config": set_novel_tts_ollama_model_config,
         "DEFAULT_OLLAMA_MODEL": DEFAULT_OLLAMA_MODEL,
         "open_folder_in_explorer": open_folder_in_explorer,
         "get_tts_root_config": get_tts_root_config,

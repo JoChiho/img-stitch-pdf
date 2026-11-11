@@ -23,7 +23,7 @@
 - **下载视频（yt-dlp）**：「视频下载」标签页
 - **下载图集（gallery-dl）**：「图集下载」标签页：粘贴 E-Hentai / ExHentai 等图集链接；未登录多为预览 webp，可勾选边下边转 jpg；原图需导入对应网站 Cookies（与视频下载共用 `cookies/`）
 - **视频放大（Real-ESRGAN）**：「视频放大」标签页（可把视频或文件夹直接拖进来）：用官方 ncnn-vulkan 引擎把视频放大到 1080p / 2K / 4K（默认 2K）；长视频按段处理，可断点续跑，保留音轨
-- **小说朗读（Qwen + CosyVoice2）**：「小说朗读」标签页：粘贴或导入 / 拖入 txt，用本地 Ollama（默认 `qwen2.5:14b`，与 OCR 共用 `ollama_model`）分析角色，按「」/『』规则和村民声线轮换做后处理，可改角色→声线后再用独立 CosyVoice2 环境合成 mp3（可选 wav），支持进度、取消和续跑
+- **小说朗读（Qwen + CosyVoice2）**：「小说朗读」标签页：粘贴或导入 / 拖入 txt，用本地 Ollama（默认 `qwen2.5:14b`，独立配置 `novel_tts_ollama_model`，与 OCR 翻译的 `ollama_model` 互不影响）分析角色，按「」/『』规则和村民声线轮换做后处理，可改角色→声线后再用独立 CosyVoice2 环境合成 mp3（可选 wav），支持进度、取消和续跑
 - 底部状态栏提示进度与结果
 
 ## 环境要求
@@ -238,7 +238,7 @@ gallery-dl -d "%USERPROFILE%\Downloads" [--cookies cookies\e-hentai.org.txt] "ht
 切换到 **小说朗读** 标签页（与 PDF / 下载 / 放大互不影响；可把 `.txt` 拖到这个标签页）：
 
 1. 把小说粘贴到文本框，或点「导入 txt」。标题默认取第一行，可改。
-2. 选择 Ollama 模型（默认 `qwen2.5:14b`，与「OCR 翻译」共用）。先点 **「分析角色」**，核对角色表里的声线（旁白说书、御姐、可爱搭档、村民、人群），需要的话改下拉框。
+2. 选择 Ollama 模型（默认 `qwen2.5:14b`，写入独立的 `novel_tts_ollama_model`，不沿用 OCR 翻译的 `ollama_model`）。先点 **「分析角色」**，核对角色表里的声线（旁白说书、御姐、可爱搭档、村民、人群），需要的话改下拉框。
 3. 点 **「生成语音」** 开始合成；或直接点 **「一键生成」**（分析 + 合成）。任务在后台运行，可取消；已合成的片段会保留，再次生成会跳过。
 4. 输出到「⚙ 设定」里的朗读输出目录（默认 `D:\workspace\king\tts\output`）下的 `<标题>/<标题>.mp3`，同时写入 `script.json`。可选同时导出 wav。
 5. CosyVoice2 在独立虚拟环境（默认 `D:\workspace\king\tts\venv`）里以子进程运行，主程序不需要安装 torch。TTS 根目录可在设定中更改。每条声线可以指定可选的参考 wav，供以后零样本克隆使用。
@@ -270,6 +270,7 @@ gallery-dl -d "%USERPROFILE%\Downloads" [--cookies cookies\e-hentai.org.txt] "ht
 {
   "output_dir": "C:\Users\你\Documents\PDF导出",
   "ollama_model": "qwen2.5:14b",
+  "novel_tts_ollama_model": "qwen2.5:14b",
   "ocr_engine": "paddle",
   "include_subfolders": true,
   "ocr_downscale": false,
@@ -280,7 +281,8 @@ gallery-dl -d "%USERPROFILE%\Downloads" [--cookies cookies\e-hentai.org.txt] "ht
 }
 ```
 
-其中 `ollama_model` 由 GUI 模型下拉框写入；未配置时若本机已安装则默认优先 `qwen2.5:14b`。
+其中 `ollama_model` 由「OCR 翻译」的模型下拉框写入；未配置时若本机已安装则默认优先 `qwen2.5:14b`。
+`novel_tts_ollama_model` 由「小说朗读」的模型下拉框写入，默认 `qwen2.5:14b`，与 OCR 翻译的模型互不影响；首次使用若尚未配置该键，会写入 14b，不会继承已保存的 `ollama_model`（例如 32b）。
 `include_subfolders`（布尔，默认 `true`）控制「添加文件夹…」是否递归子目录，与界面勾选「包含子文件夹」同步。
 `ocr_downscale`（布尔，默认 `false`）与 `ocr_downscale_max_long_side`（整数，默认 `1600`）：GUI「OCR降采样」勾选写入；开启后 OCR 文本导出与本地翻译在调用 Paddle/EasyOCR 前将图片最长边缩小到该值（检测框坐标会映射回原图尺寸）。
 `tts_root` / `tts_output_dir` / `tts_export_wav` / `tts_preset_refs`：「小说朗读」的 CosyVoice 根目录（默认 `D:\\workspace\\king\\tts`）、输出目录（默认 `D:\\workspace\\king\\tts\\output`）、是否同时导出 wav、可选的声线参考音频路径。

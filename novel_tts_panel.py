@@ -26,9 +26,9 @@ ttk = None
 filedialog = None
 messagebox = None
 ToolPanel = object
-resolve_ollama_model_choice = None
+resolve_novel_tts_ollama_model_choice = None
 list_ollama_models_for_ui = None
-set_ollama_model_config = None
+set_novel_tts_ollama_model_config = None
 DEFAULT_OLLAMA_MODEL = nt.DEFAULT_OLLAMA_MODEL
 open_folder_in_explorer = None
 get_tts_root_config = None
@@ -46,8 +46,8 @@ def bind(ns: dict) -> None:
     g = globals()
     for name in (
         "tk", "ttk", "filedialog", "messagebox", "ToolPanel",
-        "resolve_ollama_model_choice", "list_ollama_models_for_ui",
-        "set_ollama_model_config", "DEFAULT_OLLAMA_MODEL",
+        "resolve_novel_tts_ollama_model_choice", "list_ollama_models_for_ui",
+        "set_novel_tts_ollama_model_config", "DEFAULT_OLLAMA_MODEL",
         "open_folder_in_explorer",
         "get_tts_root_config", "set_tts_root_config",
         "get_tts_output_dir_config", "set_tts_output_dir_config",
@@ -75,7 +75,7 @@ def _make_panel_class():
             self._title_touched = False
             self._busy_btns: list = []
             self.title_var = tk.StringVar()
-            self.model_var = tk.StringVar(value=resolve_ollama_model_choice())
+            self.model_var = tk.StringVar(value=resolve_novel_tts_ollama_model_choice())
             self.out_dir_var = tk.StringVar(value=str(get_tts_output_dir_config()))
             self.export_wav_var = tk.BooleanVar(value=bool(get_tts_export_wav_config()))
             self._model_combo = None
@@ -390,13 +390,13 @@ def _make_panel_class():
         def refresh_from_config(self) -> None:
             self.out_dir_var.set(str(get_tts_output_dir_config()))
             self.export_wav_var.set(bool(get_tts_export_wav_config()))
-            self.model_var.set(resolve_ollama_model_choice())
+            self.model_var.set(resolve_novel_tts_ollama_model_choice())
 
         # ---------------------------------------------------------- models
         def _on_model_selected(self, _event=None) -> None:
             name = (self.model_var.get() or "").strip()
             if name:
-                set_ollama_model_config(name)
+                set_novel_tts_ollama_model_config(name)
                 self.app._set_status(f"已选择 Ollama 模型：{name}")
 
         def _refresh_models_async(self) -> None:
@@ -486,9 +486,9 @@ def _make_panel_class():
 
         def _run_analyze(self, text: str, then_synth: bool) -> None:
             self._cancel.clear()
-            model = (self.model_var.get() or "").strip() or resolve_ollama_model_choice() or DEFAULT_OLLAMA_MODEL
+            model = (self.model_var.get() or "").strip() or resolve_novel_tts_ollama_model_choice() or DEFAULT_OLLAMA_MODEL
             try:
-                set_ollama_model_config(model)
+                set_novel_tts_ollama_model_config(model)
             except Exception:
                 pass
             title = self._current_title()
@@ -669,7 +669,7 @@ def _make_panel_class():
                 self._log(str(ev[1]))
             elif kind == "models":
                 names = list(ev[1] or [])
-                chosen = resolve_ollama_model_choice(names)
+                chosen = resolve_novel_tts_ollama_model_choice(names)
                 values = names or [chosen or DEFAULT_OLLAMA_MODEL]
                 if self._model_combo is not None:
                     self._model_combo["values"] = values

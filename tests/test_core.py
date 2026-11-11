@@ -338,6 +338,45 @@ def test_resolve_ollama_model_first_available_without_14b(tmp_path, monkeypatch)
     assert main.resolve_ollama_model_choice() == "phi3:mini"
 
 
+def test_novel_tts_ollama_model_independent_of_ocr(tmp_path, monkeypatch):
+    cfg_dir = tmp_path / "cfg"
+    monkeypatch.setattr(main, "config_dir", lambda: cfg_dir)
+    main.set_ollama_model_config("qwen2.5:32b")
+    assert main.get_novel_tts_ollama_model_config() is None
+    saved = main.set_novel_tts_ollama_model_config("qwen2.5:14b")
+    assert saved == "qwen2.5:14b"
+    assert main.get_novel_tts_ollama_model_config() == "qwen2.5:14b"
+    assert main.get_ollama_model_config() == "qwen2.5:32b"
+    assert main.load_config()["ollama_model"] == "qwen2.5:32b"
+    assert main.load_config()["novel_tts_ollama_model"] == "qwen2.5:14b"
+    main.set_ollama_model_config("llama3:8b")
+    assert main.get_novel_tts_ollama_model_config() == "qwen2.5:14b"
+
+
+def test_resolve_novel_tts_model_migrates_to_14b_not_32b(tmp_path, monkeypatch):
+    cfg_dir = tmp_path / "cfg"
+    monkeypatch.setattr(main, "config_dir", lambda: cfg_dir)
+    monkeypatch.setattr(main, "list_ollama_models_for_ui", lambda: ["qwen2.5:32b", "qwen2.5:14b"])
+    main.set_ollama_model_config("qwen2.5:32b")
+    assert main.get_novel_tts_ollama_model_config() is None
+    assert main.resolve_novel_tts_ollama_model_choice() == "qwen2.5:14b"
+    assert main.get_novel_tts_ollama_model_config() == "qwen2.5:14b"
+    assert main.get_ollama_model_config() == "qwen2.5:32b"
+
+
+def test_resolve_novel_tts_model_uses_saved_key(tmp_path, monkeypatch):
+    cfg_dir = tmp_path / "cfg"
+    monkeypatch.setattr(main, "config_dir", lambda: cfg_dir)
+    monkeypatch.setattr(
+        main, "list_ollama_models_for_ui",
+        lambda: ["qwen2.5:32b", "qwen2.5:14b", "qwen2.5:7b"],
+    )
+    main.set_ollama_model_config("qwen2.5:32b")
+    main.set_novel_tts_ollama_model_config("qwen2.5:7b")
+    assert main.resolve_novel_tts_ollama_model_choice() == "qwen2.5:7b"
+    assert main.get_ollama_model_config() == "qwen2.5:32b"
+
+
 def test_include_subfolders_config_roundtrip(tmp_path, monkeypatch):
     cfg = tmp_path / "config.json"
     monkeypatch.setattr(main, "config_path", lambda: cfg)
