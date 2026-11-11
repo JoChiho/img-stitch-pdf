@@ -102,9 +102,9 @@ def test_themes_define_the_same_keys():
 
 
 def test_tab_keys_and_titles():
-    assert main.UI_TAB_KEYS == ("pdf", "ocr", "video", "gallery", "upscale")
+    assert main.UI_TAB_KEYS == ("pdf", "ocr", "video", "gallery", "upscale", "tts")
     assert [main.UI_TAB_TITLES[k] for k in main.UI_TAB_KEYS] == [
-        "图片转 PDF", "OCR 翻译", "视频下载", "图集下载", "视频放大",
+        "图片转 PDF", "OCR 翻译", "视频下载", "图集下载", "视频放大", "小说朗读",
     ]
 
 
@@ -114,8 +114,33 @@ def test_dialog_names_are_kept_as_aliases():
     assert main.VideoDownloadDialog is main.VideoDownloadPanel
     assert main.GalleryDownloadDialog is main.GalleryDownloadPanel
     assert main.VideoUpscaleDialog is main.VideoUpscalePanel
-    for cls in (main.VideoDownloadPanel, main.GalleryDownloadPanel, main.VideoUpscalePanel):
+    assert main.NovelTtsDialog is main.NovelTtsPanel
+    for cls in (main.VideoDownloadPanel, main.GalleryDownloadPanel, main.VideoUpscalePanel, main.NovelTtsPanel):
         assert issubclass(cls, main.ToolPanel)
+
+
+
+def test_tts_config_defaults_and_roundtrip(cfg):
+    assert main.get_tts_root_config() == main.DEFAULT_TTS_ROOT
+    assert main.get_tts_output_dir_config() == main.DEFAULT_TTS_OUTPUT_DIR
+    assert main.get_tts_export_wav_config() is False
+    assert main.get_tts_preset_refs_config() == {}
+    root = cfg / "tts-root"
+    out = cfg / "tts-out"
+    assert main.set_tts_root_config(root) == root
+    assert main.get_tts_root_config() == root
+    assert main.set_tts_output_dir_config(out) == out
+    assert main.get_tts_output_dir_config() == out
+    assert main.set_tts_export_wav_config(True) is True
+    assert main.get_tts_export_wav_config() is True
+    refs = main.set_tts_preset_refs_config({"goddess": str(cfg / "g.wav"), "narrator": ""})
+    assert refs == {"goddess": str(cfg / "g.wav")}
+    assert main.get_tts_preset_refs_config() == refs
+    # other settings survive
+    main.set_ui_last_tab_config("tts")
+    assert main.get_ui_last_tab_config() == "tts"
+    assert main.get_tts_root_config() == root
+
 
 
 # ------------------------------------------------------------------ GUI smoke test
@@ -159,7 +184,7 @@ def test_app_builds_every_tab_and_routes_drops(cfg, monkeypatch):
             app.update()
             assert app._current_tab_key() == key
             assert main.get_ui_last_tab_config() == key
-        assert set(app._panels) == {"video", "gallery", "upscale"}
+        assert set(app._panels) == {"video", "gallery", "upscale", "tts"}
         for panel in app._panels.values():
             assert panel.winfo_exists()
             assert panel.is_busy() is False
@@ -193,6 +218,16 @@ def test_app_builds_every_tab_and_routes_drops(cfg, monkeypatch):
         Image.new("RGB", (8, 8)).save(img2)
         assert app.route_dropped_paths([str(img2)]) == "ocr"
         assert app.paths == [img, img2]
+
+        # .txt dropped on 小说朗读 stays on that tab and is imported
+        novel = cfg / "story.txt"
+        novel.write_text("春天的故事\n\n很久很久以前。", encoding="utf-8")
+        app.select_tab("tts")
+        assert app.route_dropped_paths([str(novel)]) == "tts"
+        assert app._current_tab_key() == "tts"
+        body = app._panels["tts"]._get_text()
+        assert "春天的故事" in body
+        assert app._panels["tts"].title_var.get().startswith("春天")
 
         # busy panel shows in the status bar + tab title
         up = app._panels["upscale"]

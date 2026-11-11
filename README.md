@@ -7,7 +7,7 @@
 ## 功能
 
 - 多选添加图片；**添加 PDF…** 多选 PDF；列表展示（标注 `[图]` / `[PDF]`），可调顺序
-- **标签页界面**：顶部 5 个标签页 ——「图片转 PDF」（添加 / 列表或缩略图 / 排序 / 导出）、「OCR 翻译」、「视频下载」（含 Cookies 管理）、「图集下载」、「视频放大」；右上角「⚙ 设定」只放全局设置（默认导出文件夹、Cookies 文件夹、浅色/深色主题、字号、桌面快捷方式）。统一 clam 主题 + Microsoft YaHei UI 字体，主要操作按钮高亮，底部状态栏显示当前状态和后台任务。各标签页的任务在切换标签后继续运行（标签名后出现 ●），关闭窗口时若仍有任务会先确认。记住上次的标签页和窗口大小（`config.json` 的 `ui_last_tab` / `ui_geometry` / `ui_zoomed`）
+- **标签页界面**：顶部 6 个标签页 ——「图片转 PDF」（添加 / 列表或缩略图 / 排序 / 导出）、「OCR 翻译」、「视频下载」（含 Cookies 管理）、「图集下载」、「视频放大」、「小说朗读」；右上角「⚙ 设定」只放全局设置（默认导出文件夹、Cookies 文件夹、小说朗读的 TTS 根目录与输出目录、浅色/深色主题、字号、桌面快捷方式）。统一 clam 主题 + Microsoft YaHei UI 字体，主要操作按钮高亮，底部状态栏显示当前状态和后台任务。各标签页的任务在切换标签后继续运行（标签名后出现 ●），关闭窗口时若仍有任务会先确认。记住上次的标签页和窗口大小（`config.json` 的 `ui_last_tab` / `ui_geometry` / `ui_zoomed`）
 - **视图切换**：「列表」与「缩略图」；缩略图网格显示序号与文件名，支持多选后移除 / 移到第…位；缩略图懒加载并缓存
 - **添加文件夹…**：收集常见图片（jpg/jpeg/png/webp/bmp/tif/tiff；默认跳过 gif）以及 **`.pdf`**，按相对路径**自然排序**；勾选 **「包含子文件夹」**（默认开，写入 `config.json` 的 `include_subfolders`）则递归子目录，取消则仅顶层
 - **拖放添加（Windows）**：将图片、PDF 或文件夹拖到「文件列表」即可加入；文件夹是否递归子目录跟随「包含子文件夹」勾选
@@ -23,6 +23,7 @@
 - **下载视频（yt-dlp）**：「视频下载」标签页
 - **下载图集（gallery-dl）**：「图集下载」标签页：粘贴 E-Hentai / ExHentai 等图集链接；未登录多为预览 webp，可勾选边下边转 jpg；原图需导入对应网站 Cookies（与视频下载共用 `cookies/`）
 - **视频放大（Real-ESRGAN）**：「视频放大」标签页（可把视频或文件夹直接拖进来）：用官方 ncnn-vulkan 引擎把视频放大到 1080p / 2K / 4K（默认 2K）；长视频按段处理，可断点续跑，保留音轨
+- **小说朗读（Qwen + CosyVoice2）**：「小说朗读」标签页：粘贴或导入 / 拖入 txt，用本地 Ollama（默认 `qwen2.5:14b`，与 OCR 共用 `ollama_model`）分析角色，按「」/『』规则和村民声线轮换做后处理，可改角色→声线后再用独立 CosyVoice2 环境合成 mp3（可选 wav），支持进度、取消和续跑
 - 底部状态栏提示进度与结果
 
 ## 环境要求
@@ -231,6 +232,17 @@ gallery-dl -d "%USERPROFILE%\Downloads" [--cookies cookies\e-hentai.org.txt] "ht
    - `IMG_STITCH_OLLAMA_HOST`（默认 `http://127.0.0.1:11434`）
 5. 若 Ollama 不可用，应用会**回退 Argos** 并在状态里提示。
 
+
+## 小说朗读（Qwen + CosyVoice2）
+
+切换到 **小说朗读** 标签页（与 PDF / 下载 / 放大互不影响；可把 `.txt` 拖到这个标签页）：
+
+1. 把小说粘贴到文本框，或点「导入 txt」。标题默认取第一行，可改。
+2. 选择 Ollama 模型（默认 `qwen2.5:14b`，与「OCR 翻译」共用）。先点 **「分析角色」**，核对角色表里的声线（旁白说书、御姐、可爱搭档、村民、人群），需要的话改下拉框。
+3. 点 **「生成语音」** 开始合成；或直接点 **「一键生成」**（分析 + 合成）。任务在后台运行，可取消；已合成的片段会保留，再次生成会跳过。
+4. 输出到「⚙ 设定」里的朗读输出目录（默认 `D:\workspace\king\tts\output`）下的 `<标题>/<标题>.mp3`，同时写入 `script.json`。可选同时导出 wav。
+5. CosyVoice2 在独立虚拟环境（默认 `D:\workspace\king\tts\venv`）里以子进程运行，主程序不需要安装 torch。TTS 根目录可在设定中更改。每条声线可以指定可选的参考 wav，供以后零样本克隆使用。
+
 每张图默认把 OCR 得到的全部英文按阅读顺序拼成**一个段落**再翻译一次（整页一条译文）。附近框合并（`merge_nearby`）仅作可选回退，不是默认路径。
 
 
@@ -271,6 +283,7 @@ gallery-dl -d "%USERPROFILE%\Downloads" [--cookies cookies\e-hentai.org.txt] "ht
 其中 `ollama_model` 由 GUI 模型下拉框写入；未配置时若本机已安装则默认优先 `qwen2.5:14b`。
 `include_subfolders`（布尔，默认 `true`）控制「添加文件夹…」是否递归子目录，与界面勾选「包含子文件夹」同步。
 `ocr_downscale`（布尔，默认 `false`）与 `ocr_downscale_max_long_side`（整数，默认 `1600`）：GUI「OCR降采样」勾选写入；开启后 OCR 文本导出与本地翻译在调用 Paddle/EasyOCR 前将图片最长边缩小到该值（检测框坐标会映射回原图尺寸）。
+`tts_root` / `tts_output_dir` / `tts_export_wav` / `tts_preset_refs`：「小说朗读」的 CosyVoice 根目录（默认 `D:\\workspace\\king\\tts`）、输出目录（默认 `D:\\workspace\\king\\tts\\output`）、是否同时导出 wav、可选的声线参考音频路径。
 `video_download_dir` / `video_no_playlist` / `video_cookies_browser`：「视频下载」标签页的保存目录（默认 `%USERPROFILE%\Downloads`）、是否 `--no-playlist`（默认 `true`）、`--cookies-from-browser` 浏览器（`无` / `chrome` / `edge` / `firefox`）。
 Cookies 文件不写入配置：按网站保存在 `<程序目录>\cookies\<网站>.txt`（`video_cookies_browser` 仅在链接网站没有已存文件时使用）。
 
@@ -287,6 +300,9 @@ img-stitch-pdf/
 ├── video_dl.py                  # 下载视频：yt-dlp 命令构建 / 进度解析 / 队列与取消
 ├── gallery_fetch.py             # 下载图集：gallery-dl 命令构建 / webp→jpg
 ├── video_upscale.py             # 视频放大：Real-ESRGAN 分段放大 / 续跑 / 命令构建
+├── novel_tts.py                 # 小说朗读：分角、后处理、Ollama、续跑（无 torch）
+├── novel_tts_worker.py          # CosyVoice2 子进程工人（在 TTS venv 中运行）
+├── novel_tts_panel.py           # 「小说朗读」标签页
 ├── ocr_backend.py               # PaddleOCR / EasyOCR 引擎与自动安装
 ├── create_desktop_shortcut.ps1  # 创建桌面快捷方式
 ├── requirements.txt             # 运行依赖（含可选翻译栈）

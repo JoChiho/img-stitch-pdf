@@ -1057,13 +1057,14 @@ def set_video_no_playlist_config(value: bool) -> bool:
 
 # ---------------------------------------------------------------- UI preferences (tabs / window / theme)
 
-UI_TAB_KEYS: Tuple[str, ...] = ("pdf", "ocr", "video", "gallery", "upscale")
+UI_TAB_KEYS: Tuple[str, ...] = ("pdf", "ocr", "video", "gallery", "upscale", "tts")
 UI_TAB_TITLES: Dict[str, str] = {
     "pdf": "图片转 PDF",
     "ocr": "OCR 翻译",
     "video": "视频下载",
     "gallery": "图集下载",
     "upscale": "视频放大",
+    "tts": "小说朗读",
 }
 UI_THEMES: Dict[str, Dict[str, str]] = {
     "light": {
@@ -1151,6 +1152,80 @@ def set_ui_last_tab_config(key: str) -> str:
         data["ui_last_tab"] = v
         save_config(data)
     return v
+
+
+DEFAULT_TTS_ROOT = Path(r"D:\workspace\king\tts")
+DEFAULT_TTS_OUTPUT_DIR = Path(r"D:\workspace\king\tts\output")
+
+
+def get_tts_root_config() -> Path:
+    """CosyVoice install root (venv / models live here)."""
+    raw = load_config().get("tts_root")
+    if isinstance(raw, str) and raw.strip():
+        try:
+            return Path(raw.strip()).expanduser()
+        except (TypeError, ValueError):
+            pass
+    return Path(DEFAULT_TTS_ROOT)
+
+
+def set_tts_root_config(path: Union[str, Path]) -> Path:
+    out = Path(path).expanduser()
+    data = load_config()
+    data["tts_root"] = str(out)
+    save_config(data)
+    return out
+
+
+def get_tts_output_dir_config() -> Path:
+    raw = load_config().get("tts_output_dir")
+    if isinstance(raw, str) and raw.strip():
+        try:
+            return Path(raw.strip()).expanduser()
+        except (TypeError, ValueError):
+            pass
+    return Path(DEFAULT_TTS_OUTPUT_DIR)
+
+
+def set_tts_output_dir_config(path: Union[str, Path]) -> Path:
+    out = Path(path).expanduser()
+    data = load_config()
+    data["tts_output_dir"] = str(out)
+    save_config(data)
+    return out
+
+
+def get_tts_export_wav_config() -> bool:
+    raw = load_config().get("tts_export_wav")
+    if raw is None:
+        return False
+    if isinstance(raw, str):
+        return raw.strip().lower() not in ("0", "false", "no", "off", "")
+    return bool(raw)
+
+
+def set_tts_export_wav_config(value: bool) -> bool:
+    flag = bool(value)
+    data = load_config()
+    data["tts_export_wav"] = flag
+    save_config(data)
+    return flag
+
+
+def get_tts_preset_refs_config() -> dict:
+    raw = load_config().get("tts_preset_refs")
+    if isinstance(raw, dict):
+        return {str(k): str(v) for k, v in raw.items() if v}
+    return {}
+
+
+def set_tts_preset_refs_config(refs: dict) -> dict:
+    clean = {str(k): str(v) for k, v in (refs or {}).items() if v}
+    data = load_config()
+    data["tts_preset_refs"] = clean
+    save_config(data)
+    return clean
+
 
 
 def parse_geometry(value) -> Optional[Tuple[int, int, Optional[int], Optional[int]]]:
@@ -3020,6 +3095,38 @@ class VideoUpscalePanel(ToolPanel):
 VideoUpscaleDialog = VideoUpscalePanel
 
 
+def _init_novel_tts_panel():
+    """Bind the 「小说朗读」panel to this module's Tk helpers (no torch import)."""
+    import novel_tts_panel as _ntp
+
+    _ntp.bind({
+        "tk": tk,
+        "ttk": ttk,
+        "filedialog": filedialog,
+        "messagebox": messagebox,
+        "ToolPanel": ToolPanel,
+        "resolve_ollama_model_choice": resolve_ollama_model_choice,
+        "list_ollama_models_for_ui": list_ollama_models_for_ui,
+        "set_ollama_model_config": set_ollama_model_config,
+        "DEFAULT_OLLAMA_MODEL": DEFAULT_OLLAMA_MODEL,
+        "open_folder_in_explorer": open_folder_in_explorer,
+        "get_tts_root_config": get_tts_root_config,
+        "set_tts_root_config": set_tts_root_config,
+        "get_tts_output_dir_config": get_tts_output_dir_config,
+        "set_tts_output_dir_config": set_tts_output_dir_config,
+        "get_tts_export_wav_config": get_tts_export_wav_config,
+        "set_tts_export_wav_config": set_tts_export_wav_config,
+        "get_tts_preset_refs_config": get_tts_preset_refs_config,
+        "set_tts_preset_refs_config": set_tts_preset_refs_config,
+    })
+    return _ntp.init_panel()
+
+
+NovelTtsPanel = _init_novel_tts_panel()
+NovelTtsDialog = NovelTtsPanel
+
+
+
 class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
     """桌面 GUI：分区操作、列表/缩略图视图、多页 PDF 导出与本地翻译。"""
 
@@ -3650,7 +3757,7 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._cancel_btns.append(cancel)
 
     # ---------------------------------------------------------- tabs: plumbing
-    PANEL_CLASSES = {"video": "VideoDownloadPanel", "gallery": "GalleryDownloadPanel", "upscale": "VideoUpscalePanel"}
+    PANEL_CLASSES = {"video": "VideoDownloadPanel", "gallery": "GalleryDownloadPanel", "upscale": "VideoUpscalePanel", "tts": "NovelTtsPanel"}
 
     def _current_tab_key(self) -> str:
         nb = self._notebook
@@ -3709,7 +3816,7 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
             return None
         panel.pack(fill=tk.BOTH, expand=True)
         self._panels[key] = panel
-        if key == "upscale":
+        if key in ("upscale", "tts"):
             self._register_extra_drop_targets(panel.drop_targets())
         return panel
 
@@ -3796,7 +3903,7 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
             if not messagebox.askyesno(
                 "仍有任务在运行",
                 "以下任务还没完成：\n\n" + "\n".join(f"• {j}" for j in jobs)
-                + "\n\n退出会取消这些任务（视频放大下次可从已完成的分段继续）。确定退出吗？",
+                + "\n\n退出会取消这些任务（视频放大 / 小说朗读下次可从已完成的分段继续）。确定退出吗？",
                 parent=self,
             ):
                 return
@@ -3871,6 +3978,81 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
         ttk.Button(ck_fr, text="管理 Cookies…", command=lambda: (self.select_tab("video"), win.destroy())).pack(
             side=tk.RIGHT
         )
+
+
+        tts_outer, tts_fr = self._make_section(root, "小说朗读（CosyVoice2）")
+        tts_outer.pack(fill=tk.X, **pad)
+        tts_root_var = tk.StringVar(value=str(get_tts_root_config()))
+        tts_out_var = tk.StringVar(value=str(get_tts_output_dir_config()))
+        tts_wav_var = tk.BooleanVar(value=bool(get_tts_export_wav_config()))
+
+        r_root = ttk.Frame(tts_fr, style="Card.TFrame")
+        r_root.pack(fill=tk.X)
+        ttk.Label(r_root, text="TTS 根目录：", style="Card.TLabel", width=14).pack(side=tk.LEFT)
+        ttk.Label(r_root, textvariable=tts_root_var, style="Card.TLabel", wraplength=340).pack(
+            side=tk.LEFT, fill=tk.X, expand=True
+        )
+
+        def _pick_tts_root() -> None:
+            d = filedialog.askdirectory(
+                parent=win, title="选择 CosyVoice / TTS 根目录", initialdir=tts_root_var.get()
+            )
+            if d:
+                tts_root_var.set(str(set_tts_root_config(Path(d))))
+                _refresh_tts_panel()
+
+        def _open_tts_root() -> None:
+            try:
+                p = get_tts_root_config()
+                p.mkdir(parents=True, exist_ok=True)
+                open_folder_in_explorer(p)
+            except Exception as e:
+                messagebox.showerror("打开失败", str(e), parent=win)
+
+        ttk.Button(r_root, text="打开", command=_open_tts_root).pack(side=tk.RIGHT, padx=(6, 0))
+        ttk.Button(r_root, text="更改…", command=_pick_tts_root).pack(side=tk.RIGHT)
+
+        r_out = ttk.Frame(tts_fr, style="Card.TFrame")
+        r_out.pack(fill=tk.X, pady=(6, 0))
+        ttk.Label(r_out, text="朗读输出目录：", style="Card.TLabel", width=14).pack(side=tk.LEFT)
+        ttk.Label(r_out, textvariable=tts_out_var, style="Card.TLabel", wraplength=340).pack(
+            side=tk.LEFT, fill=tk.X, expand=True
+        )
+
+        def _pick_tts_out() -> None:
+            d = filedialog.askdirectory(
+                parent=win, title="选择小说朗读输出目录", initialdir=tts_out_var.get()
+            )
+            if d:
+                tts_out_var.set(str(set_tts_output_dir_config(Path(d))))
+                _refresh_tts_panel()
+
+        def _open_tts_out() -> None:
+            try:
+                p = get_tts_output_dir_config()
+                p.mkdir(parents=True, exist_ok=True)
+                open_folder_in_explorer(p)
+            except Exception as e:
+                messagebox.showerror("打开失败", str(e), parent=win)
+
+        def _refresh_tts_panel() -> None:
+            panel = self._panels.get("tts")
+            if panel is not None and hasattr(panel, "refresh_from_config"):
+                panel.refresh_from_config()
+
+        ttk.Button(r_out, text="打开", command=_open_tts_out).pack(side=tk.RIGHT, padx=(6, 0))
+        ttk.Button(r_out, text="更改…", command=_pick_tts_out).pack(side=tk.RIGHT)
+
+        r_wav = ttk.Frame(tts_fr, style="Card.TFrame")
+        r_wav.pack(fill=tk.X, pady=(6, 0))
+        ttk.Checkbutton(
+            r_wav, text="同时导出 wav", variable=tts_wav_var,
+            command=lambda: (set_tts_export_wav_config(bool(tts_wav_var.get())), _refresh_tts_panel()),
+        ).pack(side=tk.LEFT)
+        ttk.Label(
+            r_wav, text="Ollama 模型在「小说朗读」或「OCR 翻译」页选择，两边共用。",
+            style="Muted.TLabel", wraplength=420,
+        ).pack(side=tk.LEFT, padx=(12, 0))
 
         look_outer, look_fr = self._make_section(root, "外观（重新打开程序后生效）")
         look_outer.pack(fill=tk.X, **pad)
@@ -4441,6 +4623,7 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
         """Send a drop to the right tab. Returns the tab key that handled it.
 
         「视频放大」tab → video files / folders go to the upscale list.
+        「小说朗读」tab → .txt files stay here and are imported.
         「图片转 PDF」/「OCR 翻译」→ image / PDF list (unchanged behaviour).
         Other tabs: drops made only of videos open「视频放大」, anything else
         switches to「图片转 PDF」.
@@ -4459,6 +4642,15 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
         except Exception:
             is_video = lambda p: False  # noqa: E731
         only_videos = bool(paths) and all(p.is_file() and is_video(p) for p in paths)
+        only_txt = bool(paths) and all(p.is_file() and p.suffix.lower() == ".txt" for p in paths)
+        if key == "tts" and only_txt:
+            panel = self._ensure_panel("tts")
+            if panel is not None:
+                n = panel.add_dropped(paths)
+                self._set_status(
+                    f"拖放到「小说朗读」：导入 {n} 个 txt。" if n else "拖放的内容里没有 .txt 文件。"
+                )
+            return "tts"
         if key == "upscale" or (key in ("video", "gallery") and only_videos):
             if key != "upscale":
                 self.select_tab("upscale")
