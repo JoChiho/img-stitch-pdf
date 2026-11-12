@@ -3,8 +3,9 @@
 
 Qwen (via local Ollama) splits a novel into narration / dialogue segments;
 rule-based post-processing fixes speaker attribution, maps roles onto
-voice presets, and prepares text for CosyVoice2 instruct2. The actual
-synthesis runs in ``novel_tts_worker.py`` under the TTS venv.
+voice presets, and prepares text for TTS. Synthesis runs in
+``novel_tts_worker.py`` under the engine's own venv: IndexTTS2 (default,
+reference-clip voice library) or CosyVoice2 instruct2 (fallback).
 """
 
 from __future__ import annotations
@@ -1266,3 +1267,368 @@ def preset_ref_wav(preset_id: str, script: Dict[str, Any], tts_root: Path) -> Pa
         if p.is_file():
             return p
     return default_prompt_wav(tts_root)
+
+
+# ---------------------------------------------------------------------------
+# IndexTTS2 engine: voice library of reference clips (no torch here)
+# ---------------------------------------------------------------------------
+
+ENGINE_INDEXTTS2 = "indextts2"
+ENGINE_COSYVOICE2 = "cosyvoice2"
+DEFAULT_ENGINE = ENGINE_INDEXTTS2
+ENGINE_LABELS: Dict[str, str] = {
+    ENGINE_INDEXTTS2: "IndexTTS2（克隆声线库，推荐）",
+    ENGINE_COSYVOICE2: "CosyVoice2（旧版预设声线）",
+}
+DEFAULT_INDEXTTS_ROOT = Path(r"D:\workspace\king\indextts2")
+INDEXTTS_VOICES_SUBDIR = Path("samples") / "voices"
+VOICE_PROMPT_SUFFIX = "_prompt"
+VOICES_JSON = "voices.json"
+PROMPT_CLIP_SECONDS = 13.0
+DEFAULT_NARRATOR_VOICE = "御姐音1"
+# Keep IndexTTS2 (~9.5 GB peak) well clear of the 16 GB card.
+VRAM_GUARD_MIB = 13 * 1024
+SOURCE_AUDIO_EXTS = (".wav", ".mp3", ".m4a", ".flac", ".ogg", ".aac", ".mp4", ".mkv", ".webm", ".mov")
+
+# Neutral, name-based descriptions for the clips that already exist.
+SEED_VOICE_DESCRIPTIONS: Dict[str, Dict[str, str]] = {
+    "御姐音1": {"description": "成熟御姐女声", "gender": "女"},
+    "混响御姐音": {"description": "御姐女声，原音频带混响，克隆后略闷", "gender": "女"},
+    "轻声少女音": {"description": "轻柔少女声", "gender": "女"},
+    "蜘蛛女": {"description": "角色风格女声（蜘蛛女）", "gender": "女"},
+    "坏心眼JK": {"description": "角色风格女声（坏心眼 JK）", "gender": "女"},
+    "山里魅魔": {"description": "角色风格女声（山里魅魔）", "gender": "女"},
+}
+
+
+def normalize_engine(engine: Optional[str]) -> str:
+    raw = (engine or "").strip().lower()
+    if raw in ENGINE_LABELS:
+        return raw
+    if raw in {"index", "indextts", "index-tts", "index_tts2", "indextts-2"}:
+        return ENGINE_INDEXTTS2
+    if raw in {"cosy", "cosyvoice", "cosyvoice-2", "cosyvoice_2"}:
+        return ENGINE_COSYVOICE2
+    return DEFAULT_ENGINE
+
+
+def indextts_voices_dir(indextts_root: Path) -> Path:
+    return Path(indextts_root) / INDEXTTS_VOICES_SUBDIR
+
+
+def indextts_python(indextts_root: Path) -> Path:
+    root = Path(indextts_root)
+    win = root / ".venv" / "Scripts" / "python.exe"
+    if win.is_file():
+        return win
+    nix = root / ".venv" / "bin" / "python"
+    if nix.is_file():
+        return nix
+    raise FileNotFoundError(f"未找到 IndexTTS2 虚拟环境的 Python：{win}")
+
+
+def ensure_voices_json(voices_dir: Path) -> Path:
+    """Create voices.json with seed descriptions for clips that exist, if missing.
+
+    Existing files are never overwritten; a broken file is left for the user.
+    """
+    voices_dir = Path(voices_dir)
+    path = voices_dir / VOICES_JSON
+    if path.exists() or not voices_dir.is_dir():
+        return path
+    data: Dict[str, Any] = {}
+    for clip in sorted(voices_dir.glob(f"*{VOICE_PROMPT_SUFFIX}.wav")):
+        name = clip.stem[: -len(VOICE_PROMPT_SUFFIX)]
+        if name in SEED_VOICE_DESCRIPTIONS:
+            data[name] = dict(SEED_VOICE_DESCRIPTIONS[name])
+    try:
+        write_json(path, data)
+    except OSError:
+        pass
+    return path
+
+
+def load_voice_descriptions(voices_dir: Path) -> Dict[str, Dict[str, str]]:
+    """voices.json → {name: {"description": ..., "gender": ...}}.
+
+    Values may be a plain string (description only) or an object.
+    """
+    path = Path(voices_dir) / VOICES_JSON
+    if not path.is_file():
+        return {}
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        return {}
+    out: Dict[str, Dict[str, str]] = {}
+    if not isinstance(raw, dict):
+        return out
+    for key, val in raw.items():
+        name = str(key).strip()
+        if not name:
+            continue
+        if isinstance(val, str):
+            out[name] = {"description": val.strip(), "gender": ""}
+        elif isinstance(val, dict):
+            out[name] = {
+                "description": str(val.get("description") or val.get("desc") or "").strip(),
+                "gender": str(val.get("gender") or "").strip(),
+            }
+    return out
+
+
+def discover_voices(voices_dir: Path) -> List[Dict[str, str]]:
+    """Every ``*_prompt.wav`` in *voices_dir*, sorted, with descriptions."""
+    voices_dir = Path(voices_dir)
+    if not voices_dir.is_dir():
+        return []
+    desc = load_voice_descriptions(voices_dir)
+    voices = []
+    for clip in voices_dir.glob(f"*{VOICE_PROMPT_SUFFIX}.wav"):
+        if not clip.is_file():
+            continue
+        name = clip.stem[: -len(VOICE_PROMPT_SUFFIX)]
+        if not name:
+            continue
+        meta = desc.get(name) or SEED_VOICE_DESCRIPTIONS.get(name) or {}
+        voices.append({
+            "name": name,
+            "path": str(clip),
+            "description": str(meta.get("description") or ""),
+            "gender": str(meta.get("gender") or ""),
+        })
+
+    def key(v: Dict[str, str]) -> Tuple[int, str]:
+        return (0 if v["name"] == DEFAULT_NARRATOR_VOICE else 1, v["name"])
+
+    voices.sort(key=key)
+    return voices
+
+
+def untrimmed_voice_sources(voices_dir: Path) -> List[Path]:
+    """Audio/video files dropped in *voices_dir* that have no ``*_prompt.wav`` yet."""
+    voices_dir = Path(voices_dir)
+    if not voices_dir.is_dir():
+        return []
+    out = []
+    for p in sorted(voices_dir.iterdir()):
+        if not p.is_file() or p.suffix.lower() not in SOURCE_AUDIO_EXTS:
+            continue
+        if p.stem.endswith(VOICE_PROMPT_SUFFIX):
+            continue
+        if (voices_dir / f"{p.stem}{VOICE_PROMPT_SUFFIX}.wav").exists():
+            continue
+        out.append(p)
+    return out
+
+
+def prompt_clip_start(duration_s: float, clip_s: float = PROMPT_CLIP_SECONDS) -> float:
+    """Where to cut a reference clip: skip intros on long files, else from 0."""
+    d = max(0.0, float(duration_s or 0.0))
+    if d <= clip_s + 2:
+        return 0.0
+    # Long recordings usually open with music / intro; take ~1/4 in.
+    start = d * 0.25 if d > 60 else min(2.0, d - clip_s)
+    return round(max(0.0, min(start, d - clip_s)), 1)
+
+
+def make_voice_prompt(src: Path, ffmpeg: Path, ffprobe: Optional[Path] = None,
+                      clip_s: float = PROMPT_CLIP_SECONDS) -> Path:
+    """Cut a mono 48 kHz 16-bit ``<stem>_prompt.wav`` from *src* (hidden ffmpeg)."""
+    import subprocess
+    import os as _os
+    src = Path(src)
+    dst = src.with_name(f"{src.stem}{VOICE_PROMPT_SUFFIX}.wav")
+    kw: Dict[str, Any] = {}
+    if _os.name == "nt":
+        kw["creationflags"] = subprocess.CREATE_NO_WINDOW  # type: ignore[attr-defined]
+    duration = 0.0
+    probe = ffprobe or Path(ffmpeg).with_name("ffprobe" + Path(ffmpeg).suffix)
+    try:
+        r = subprocess.run(
+            [str(probe), "-v", "error", "-show_entries", "format=duration", "-of",
+             "default=noprint_wrappers=1:nokey=1", str(src)],
+            capture_output=True, text=True, timeout=60, **kw,
+        )
+        duration = float((r.stdout or "0").strip() or 0)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        duration = 0.0
+    ss = prompt_clip_start(duration, clip_s)
+    cmd = [str(ffmpeg), "-y", "-hide_banner", "-loglevel", "error",
+           "-ss", str(ss), "-t", str(clip_s), "-i", str(src),
+           "-vn", "-ac", "1", "-ar", "48000", "-sample_fmt", "s16", str(dst)]
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=300, **kw)
+    if r.returncode != 0 or not dst.is_file():
+        raise RuntimeError(f"截取参考音频失败：{src.name} {(r.stderr or '')[-300:]}")
+    return dst
+
+
+def voice_choice_label(voice: Dict[str, str]) -> str:
+    """「御姐音1 — 成熟御姐女声」."""
+    name = str(voice.get("name") or "")
+    desc = str(voice.get("description") or "").strip()
+    return f"{name} — {desc}" if desc else name
+
+
+def _row_is_female(row: Dict[str, Any]) -> bool:
+    preset = normalize_preset_id(str(row.get("preset") or ""))
+    return _is_female(str(row.get("gender") or ""), "") or preset in _FEMALE_PRESETS
+
+
+def _row_is_male(row: Dict[str, Any]) -> bool:
+    preset = normalize_preset_id(str(row.get("preset") or ""))
+    return _is_male(str(row.get("gender") or ""), "") or preset in _MALE_PRESETS
+
+
+def default_role_voices(
+    characters: Sequence[Dict[str, Any]],
+    voices: Sequence[Dict[str, str]],
+    keep: Optional[Dict[str, str]] = None,
+) -> Dict[str, str]:
+    """Role id → voice name. 旁白 → 御姐音1; female roles cycle other female voices.
+
+    Male roles use a voice marked 男 in voices.json if any; otherwise they fall
+    back to the narrator voice (the user picks one in the table). Entries in
+    *keep* that still exist win.
+    """
+    names = [v["name"] for v in voices]
+    if not names:
+        return {}
+    keep = {k: v for k, v in (keep or {}).items() if v in names}
+    narrator = DEFAULT_NARRATOR_VOICE if DEFAULT_NARRATOR_VOICE in names else names[0]
+    female = [v["name"] for v in voices if "女" in (v.get("gender") or "") and v["name"] != narrator]
+    male = [v["name"] for v in voices if "男" in (v.get("gender") or "")]
+    others = [n for n in names if n != narrator]
+    fi = mi = oi = 0
+    out: Dict[str, str] = {}
+    for row in characters:
+        rid = str(row.get("id") or row.get("name") or "")
+        if not rid:
+            continue
+        if rid in keep:
+            out[rid] = keep[rid]
+            continue
+        if rid == "旁白":
+            out[rid] = narrator
+        elif _row_is_male(row) and not _row_is_female(row):
+            if male:
+                out[rid] = male[mi % len(male)]
+                mi += 1
+            else:
+                out[rid] = narrator
+        elif _row_is_female(row) and female:
+            out[rid] = female[fi % len(female)]
+            fi += 1
+        elif others:
+            out[rid] = others[oi % len(others)]
+            oi += 1
+        else:
+            out[rid] = narrator
+    return out
+
+
+def apply_role_voices(
+    segments: Sequence[Dict[str, Any]], role_voices: Dict[str, str]
+) -> List[Dict[str, Any]]:
+    """Stamp ``voice`` on each segment from the role → voice table."""
+    narrator = role_voices.get("旁白") or ""
+    out = []
+    for seg in segments:
+        s = dict(seg)
+        sp = str(s.get("speaker") or "旁白")
+        s["voice"] = role_voices.get(sp) or role_voices.get(_norm_name(sp)) or narrator
+        out.append(s)
+    return out
+
+
+def resolve_voice_path(
+    voice_name: str, voice_paths: Dict[str, str], fallback: str = ""
+) -> str:
+    p = voice_paths.get(voice_name or "") or voice_paths.get(fallback or "") or ""
+    if p:
+        return p
+    for val in voice_paths.values():
+        if val:
+            return val
+    return ""
+
+
+def segment_signature(engine: str, seg: Dict[str, Any], ref: str = "") -> str:
+    """Identity of a synthesized segment, so resume redoes it after voice changes."""
+    blob = json.dumps(
+        [normalize_engine(engine), str(seg.get("tts_text") or ""), str(ref or seg.get("voice") or seg.get("preset") or "")],
+        ensure_ascii=False,
+    )
+    return hashlib.sha1(blob.encode("utf-8")).hexdigest()[:16]
+
+
+def invalidate_changed_segments(
+    segments: Sequence[Dict[str, Any]], segments_dir: Path,
+    expected: Dict[str, str], sig_file_name: str = "signatures.json",
+) -> int:
+    """Delete segment wavs whose stored signature differs from *expected*.
+
+    Segment wavs without a stored signature (older runs) are redone too.
+    *expected* is keyed by str(seg id).
+    """
+    segments_dir = Path(segments_dir)
+    sig_path = segments_dir / sig_file_name
+    stored: Dict[str, str] = {}
+    if sig_path.is_file():
+        try:
+            stored = json.loads(sig_path.read_text(encoding="utf-8")) or {}
+        except (OSError, json.JSONDecodeError):
+            stored = {}
+    removed = 0
+    for seg in segments:
+        sid = str(seg.get("id"))
+        if sid not in expected:
+            continue
+        wav = segment_wav_path(segments_dir, seg)
+        if wav.is_file() and stored.get(sid) != expected[sid]:
+            try:
+                wav.unlink()
+                removed += 1
+            except OSError:
+                pass
+    return removed
+
+
+def save_segment_signature(segments_dir: Path, seg_id: Any, sig: str,
+                           sig_file_name: str = "signatures.json") -> None:
+    sig_path = Path(segments_dir) / sig_file_name
+    data: Dict[str, str] = {}
+    if sig_path.is_file():
+        try:
+            data = json.loads(sig_path.read_text(encoding="utf-8")) or {}
+        except (OSError, json.JSONDecodeError):
+            data = {}
+    data[str(seg_id)] = sig
+    write_json(sig_path, data)
+
+
+def ollama_loaded_models(host: str = DEFAULT_OLLAMA_HOST, timeout: float = 5.0) -> List[str]:
+    try:
+        with urllib.request.urlopen(host.rstrip("/") + "/api/ps", timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except (OSError, ValueError, urllib.error.URLError):
+        return []
+    return [str(m.get("name") or m.get("model")) for m in data.get("models") or [] if m.get("name") or m.get("model")]
+
+
+def ollama_unload_all(host: str = DEFAULT_OLLAMA_HOST, timeout: float = 30.0) -> List[str]:
+    """Ask Ollama to drop every loaded model from VRAM (keep_alive=0)."""
+    unloaded = []
+    for name in ollama_loaded_models(host):
+        payload = json.dumps({"model": name, "keep_alive": 0}).encode("utf-8")
+        req = urllib.request.Request(
+            host.rstrip("/") + "/api/generate", data=payload,
+            headers={"Content-Type": "application/json"}, method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                resp.read()
+            unloaded.append(name)
+        except (OSError, urllib.error.URLError):
+            pass
+    return unloaded

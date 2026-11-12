@@ -247,3 +247,78 @@ def test_app_builds_every_tab_and_routes_drops(cfg, monkeypatch):
         app._on_app_close()
     geom, _zoomed = main.get_ui_window_config()
     assert main.parse_geometry(geom) is not None
+
+
+def test_tts_engine_and_indextts_root_config(cfg):
+    assert main.get_tts_engine_config() == "indextts2"
+    assert main.set_tts_engine_config("cosyvoice2") == "cosyvoice2"
+    assert main.get_tts_engine_config() == "cosyvoice2"
+    assert main.set_tts_engine_config("nonsense") == "indextts2"
+    assert main.get_indextts_root_config() == main.DEFAULT_INDEXTTS_ROOT
+    root = cfg / "itts"
+    assert main.set_indextts_root_config(root) == root
+    assert main.get_indextts_root_config() == root
+
+
+@pytest.mark.skipif(not _can_open_display(), reason="needs a display for Tk")
+def test_tts_panel_voice_library_and_engine_switch(cfg, monkeypatch):
+    from tkinter import messagebox
+    import novel_tts as nt
+
+    for name in ("askyesno", "showinfo", "showwarning", "showerror"):
+        monkeypatch.setattr(messagebox, name, lambda *a, **k: False)
+    monkeypatch.setattr(main, "migrate_video_cookies_store", lambda *a, **k: [])
+    monkeypatch.setattr(main, "list_ollama_models_for_ui", lambda: [])
+    root = cfg / "itts"
+    vdir = root / "samples" / "voices"
+    vdir.mkdir(parents=True)
+    for n in ("御姐音1", "轻声少女音", "蜘蛛女"):
+        (vdir / f"{n}_prompt.wav").write_bytes(b"RIFF" + b"\0" * 60)
+    main.set_indextts_root_config(root)
+    main.set_ui_last_tab_config("tts")
+    app = main.App()
+    try:
+        app.withdraw()
+        app.update()
+        p = app._panels["tts"]
+        assert p._engine == "indextts2"
+        assert [v["name"] for v in p._voices][0] == "御姐音1"
+        assert (vdir / "voices.json").is_file()
+        script = nt.script_from_parts(
+            "夜深了。「走吧。」",
+            [
+                {"type": "narration", "speaker": "旁白", "text": "夜深了。"},
+                {"type": "dialogue", "speaker": "女孩", "text": "「走吧。」"},
+            ],
+            title="测试",
+            characters=[{"id": "女孩", "gender": "女", "age": "年轻"}],
+        )
+        p._apply_script(script, "夜深了。「走吧。」")
+        app.update()
+        labels = [r["var"].get() for r in p._role_rows]
+        assert labels[0].startswith("御姐音1 — 成熟御姐女声")
+        assert labels[1] == nt.voice_choice_label(p._voices[1])  # first other female voice
+        picked = p._voices[2]["name"]
+        p._role_rows[1]["var"].set(nt.voice_choice_label(p._voices[2]))
+        prepared = p._prepared_script()
+        assert prepared["engine"] == "indextts2"
+        assert prepared["role_voices"]["角色1"] == picked
+        assert {s["voice"] for s in prepared["segments"] if s["speaker"] == "角色1"} == {picked}
+        # switch to CosyVoice → preset dropdowns; back → user pick kept
+        p.engine_var.set(nt.ENGINE_LABELS["cosyvoice2"])
+        p._on_engine_selected()
+        app.update()
+        assert main.get_tts_engine_config() == "cosyvoice2"
+        assert "—" in p._role_rows[0]["var"].get()
+        assert p._prepared_script()["engine"] == "cosyvoice2"
+        p.engine_var.set(nt.ENGINE_LABELS["indextts2"])
+        p._on_engine_selected()
+        app.update()
+        assert p._role_rows[1]["var"].get().startswith(picked)
+        # a new clip shows up after refresh
+        (vdir / "新声音_prompt.wav").write_bytes(b"RIFF" + b"\0" * 60)
+        p._refresh_voices()
+        app.update()
+        assert "新声音" in [v["name"] for v in p._voices]
+    finally:
+        app._on_app_close()

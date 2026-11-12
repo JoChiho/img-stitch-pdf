@@ -1261,6 +1261,43 @@ def get_tts_preset_refs_config() -> dict:
     return refs
 
 
+DEFAULT_INDEXTTS_ROOT = Path(r"D:\workspace\king\indextts2")
+
+
+def get_tts_engine_config() -> str:
+    """小说朗读 engine: ``indextts2`` (default) or ``cosyvoice2``."""
+    import novel_tts as _nt
+    return _nt.normalize_engine(load_config().get("tts_engine"))
+
+
+def set_tts_engine_config(engine: str) -> str:
+    import novel_tts as _nt
+    value = _nt.normalize_engine(engine)
+    data = load_config()
+    data["tts_engine"] = value
+    save_config(data)
+    return value
+
+
+def get_indextts_root_config() -> Path:
+    """IndexTTS2 repo root (.venv, checkpoints_2, samples/voices)."""
+    raw = load_config().get("indextts_root")
+    if isinstance(raw, str) and raw.strip():
+        try:
+            return Path(raw.strip()).expanduser()
+        except (TypeError, ValueError):
+            pass
+    return Path(DEFAULT_INDEXTTS_ROOT)
+
+
+def set_indextts_root_config(path: Union[str, Path]) -> Path:
+    out = Path(path).expanduser()
+    data = load_config()
+    data["indextts_root"] = str(out)
+    save_config(data)
+    return out
+
+
 def set_tts_preset_refs_config(refs: dict) -> dict:
     clean = {str(k): str(v) for k, v in (refs or {}).items() if v}
     try:
@@ -3165,6 +3202,10 @@ def _init_novel_tts_panel():
         "set_tts_export_wav_config": set_tts_export_wav_config,
         "get_tts_preset_refs_config": get_tts_preset_refs_config,
         "set_tts_preset_refs_config": set_tts_preset_refs_config,
+        "get_tts_engine_config": get_tts_engine_config,
+        "set_tts_engine_config": set_tts_engine_config,
+        "get_indextts_root_config": get_indextts_root_config,
+        "set_indextts_root_config": set_indextts_root_config,
     })
     return _ntp.init_panel()
 
@@ -4027,7 +4068,7 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
         )
 
 
-        tts_outer, tts_fr = self._make_section(root, "小说朗读（CosyVoice2）")
+        tts_outer, tts_fr = self._make_section(root, "小说朗读（IndexTTS2 / CosyVoice2）")
         tts_outer.pack(fill=tk.X, **pad)
         tts_root_var = tk.StringVar(value=str(get_tts_root_config()))
         tts_out_var = tk.StringVar(value=str(get_tts_output_dir_config()))
@@ -4035,7 +4076,7 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
         r_root = ttk.Frame(tts_fr, style="Card.TFrame")
         r_root.pack(fill=tk.X)
-        ttk.Label(r_root, text="TTS 根目录：", style="Card.TLabel", width=14).pack(side=tk.LEFT)
+        ttk.Label(r_root, text="CosyVoice 目录：", style="Card.TLabel", width=14).pack(side=tk.LEFT)
         ttk.Label(r_root, textvariable=tts_root_var, style="Card.TLabel", wraplength=340).pack(
             side=tk.LEFT, fill=tk.X, expand=True
         )
@@ -4058,6 +4099,31 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
         ttk.Button(r_root, text="打开", command=_open_tts_root).pack(side=tk.RIGHT, padx=(6, 0))
         ttk.Button(r_root, text="更改…", command=_pick_tts_root).pack(side=tk.RIGHT)
+
+        itts_root_var = tk.StringVar(value=str(get_indextts_root_config()))
+        r_itts = ttk.Frame(tts_fr, style="Card.TFrame")
+        r_itts.pack(fill=tk.X, pady=(6, 0))
+        ttk.Label(r_itts, text="IndexTTS2 目录：", style="Card.TLabel", width=14).pack(side=tk.LEFT)
+        ttk.Label(r_itts, textvariable=itts_root_var, style="Card.TLabel", wraplength=340).pack(
+            side=tk.LEFT, fill=tk.X, expand=True
+        )
+
+        def _pick_itts_root() -> None:
+            d = filedialog.askdirectory(
+                parent=win, title="选择 IndexTTS2 目录", initialdir=itts_root_var.get()
+            )
+            if d:
+                itts_root_var.set(str(set_indextts_root_config(Path(d))))
+                _refresh_tts_panel()
+
+        def _open_itts_root() -> None:
+            try:
+                open_folder_in_explorer(get_indextts_root_config())
+            except Exception as e:
+                messagebox.showerror("打开失败", str(e), parent=win)
+
+        ttk.Button(r_itts, text="打开", command=_open_itts_root).pack(side=tk.RIGHT, padx=(6, 0))
+        ttk.Button(r_itts, text="更改…", command=_pick_itts_root).pack(side=tk.RIGHT)
 
         r_out = ttk.Frame(tts_fr, style="Card.TFrame")
         r_out.pack(fill=tk.X, pady=(6, 0))

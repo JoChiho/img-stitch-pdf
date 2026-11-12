@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""「小说朗读」tab — Qwen role split + CosyVoice2 synthesis.
+"""「小说朗读」tab — Qwen role split + IndexTTS2 (default) / CosyVoice2 synthesis.
 
 Imported by main.py; stays in the same process as the app (no torch).
-Synthesis is delegated to novel_tts_worker.py inside the TTS venv.
+Synthesis is delegated to novel_tts_worker.py inside the engine's venv.
 """
 
 from __future__ import annotations
@@ -39,6 +39,10 @@ get_tts_export_wav_config = None
 set_tts_export_wav_config = None
 get_tts_preset_refs_config = None
 set_tts_preset_refs_config = None
+get_tts_engine_config = None
+set_tts_engine_config = None
+get_indextts_root_config = None
+set_indextts_root_config = None
 
 
 def bind(ns: dict) -> None:
@@ -53,6 +57,8 @@ def bind(ns: dict) -> None:
         "get_tts_output_dir_config", "set_tts_output_dir_config",
         "get_tts_export_wav_config", "set_tts_export_wav_config",
         "get_tts_preset_refs_config", "set_tts_preset_refs_config",
+        "get_tts_engine_config", "set_tts_engine_config",
+        "get_indextts_root_config", "set_indextts_root_config",
     ):
         if name in ns:
             g[name] = ns[name]
@@ -78,6 +84,12 @@ def _make_panel_class():
             self.model_var = tk.StringVar(value=resolve_novel_tts_ollama_model_choice())
             self.out_dir_var = tk.StringVar(value=str(get_tts_output_dir_config()))
             self.export_wav_var = tk.BooleanVar(value=bool(get_tts_export_wav_config()))
+            self._engine = self._config_engine()
+            self.engine_var = tk.StringVar(value=nt.ENGINE_LABELS[self._engine])
+            self.voice_info_var = tk.StringVar(value="")
+            self._voices: List[Dict[str, str]] = []
+            self._role_voice_choice: Dict[str, str] = {}
+            self._voice_bar = None
             self._model_combo = None
             self._text = None
             self._role_host = None
@@ -87,9 +99,132 @@ def _make_panel_class():
             self._analyze_btn = None
             self._synth_btn = None
             self._oneclick_btn = None
+            self._reload_voices(log=False)
             self._build()
             self._start_polling()
             self.after(200, self._refresh_models_async)
+
+        # ---------------------------------------------------------- engine / voices
+        @staticmethod
+        def _config_engine() -> str:
+            try:
+                return nt.normalize_engine(get_tts_engine_config() if get_tts_engine_config else None)
+            except Exception:
+                return nt.DEFAULT_ENGINE
+
+        def _indextts_root(self) -> Path:
+            try:
+                if get_indextts_root_config:
+                    return Path(get_indextts_root_config())
+            except Exception:
+                pass
+            return nt.DEFAULT_INDEXTTS_ROOT
+
+        def _voices_dir(self) -> Path:
+            return nt.indextts_voices_dir(self._indextts_root())
+
+        def _reload_voices(self, log: bool = True) -> None:
+            vdir = self._voices_dir()
+            try:
+                nt.ensure_voices_json(vdir)
+            except Exception:
+                pass
+            self._voices = nt.discover_voices(vdir)
+            pending = nt.untrimmed_voice_sources(vdir)
+            msg = f"声线库 {len(self._voices)} 个：{vdir}"
+            if pending:
+                msg += f"（另有 {len(pending)} 个新文件未截取，点「刷新声线」自动截 13 秒）"
+            self.voice_info_var.set(msg)
+            if log:
+                self._log(msg)
+
+        def _voice_labels(self) -> List[str]:
+            return [nt.voice_choice_label(v) for v in self._voices]
+
+        def _voice_by_label(self) -> Dict[str, str]:
+            return {nt.voice_choice_label(v): v["name"] for v in self._voices}
+
+        def _voice_label(self, name: str) -> str:
+            for v in self._voices:
+                if v["name"] == name:
+                    return nt.voice_choice_label(v)
+            return name
+
+        def _refresh_voices(self) -> None:
+            """Re-scan the voice folder; cut 13 s prompts for newly dropped long files."""
+            vdir = self._voices_dir()
+            pending = nt.untrimmed_voice_sources(vdir)
+            if not pending:
+                self._reload_voices()
+                self._rerender_roles()
+                return
+
+            def work() -> None:
+                ffmpeg = Path(r"D:\ffmpeg\bin\ffmpeg.exe")
+                if not ffmpeg.is_file():
+                    found = shutil.which("ffmpeg")
+                    ffmpeg = Path(found) if found else ffmpeg
+                for src in pending:
+                    try:
+                        dst = nt.make_voice_prompt(src, ffmpeg)
+                        self._emit(("log", f"已截取参考音频：{dst.name}"))
+                    except Exception as e:
+                        self._emit(("log", f"截取失败 {src.name}：{e}"))
+                self._emit(("voices_refreshed",))
+
+            self._log(f"发现 {len(pending)} 个新声音文件，正在截取 13 秒参考片段…")
+            threading.Thread(target=work, daemon=True, name="tts-voice-trim").start()
+
+        def _open_voices_dir(self) -> None:
+            try:
+                d = self._voices_dir()
+                d.mkdir(parents=True, exist_ok=True)
+                open_folder_in_explorer(d)
+            except Exception as e:
+                messagebox.showerror("打开失败", str(e), parent=self)
+
+        def _on_engine_selected(self, _event=None) -> None:
+            lab = (self.engine_var.get() or "").strip()
+            engine = next((k for k, v in nt.ENGINE_LABELS.items() if v == lab), nt.DEFAULT_ENGINE)
+            self._remember_role_choices()
+            self._engine = engine
+            try:
+                if set_tts_engine_config:
+                    set_tts_engine_config(engine)
+            except Exception:
+                traceback.print_exc()
+            self._update_engine_widgets()
+            self._rerender_roles()
+            self.app._set_status(f"小说朗读引擎：{lab}")
+
+        def _update_engine_widgets(self) -> None:
+            is_itts = self._engine == nt.ENGINE_INDEXTTS2
+            bar = self._voice_bar
+            if bar is not None:
+                if is_itts:
+                    bar.pack(fill=tk.X, pady=(2, 0), before=self._role_label)
+                else:
+                    bar.pack_forget()
+            head = getattr(self, "_refs_toggle_btn", None)
+            if head is not None:
+                if is_itts:
+                    if self._refs_visible:
+                        self._toggle_preset_refs()
+                    head.master.pack_forget()
+                else:
+                    head.master.pack(fill=tk.X, pady=(4, 0), after=self._role_wrap)
+
+        def _rerender_roles(self) -> None:
+            rows = (self._script or {}).get("characters") or []
+            self._render_role_table(rows)
+
+        def _remember_role_choices(self) -> None:
+            if self._engine != nt.ENGINE_INDEXTTS2:
+                return
+            for rec in self._role_rows:
+                name = rec["id_by_label"].get((rec["var"].get() or "").strip())
+                if rec["id"] and name:
+                    self._role_voice_choice[str(rec["id"])] = name
 
         # ---------------------------------------------------------- drop
         def drop_targets(self) -> list:
@@ -120,7 +255,7 @@ def _make_panel_class():
 
             hint = ttk.Label(
                 outer,
-                text="把小说粘贴到下面（或导入 / 拖入 .txt）。先「分析角色」核对声线，再「生成语音」；也可以「一键生成」。合成在 CosyVoice 独立环境里进行，可取消、可续跑。",
+                text="把小说粘贴到下面（或导入 / 拖入 .txt）。先「分析角色」核对声线，再「生成语音」；也可以「一键生成」。默认用 IndexTTS2 按声线库里的参考音频克隆声音；合成前会先把 Qwen 从显存卸掉。可取消、可续跑。",
                 style="Muted.TLabel",
                 wraplength=980,
                 justify=tk.LEFT,
@@ -167,6 +302,13 @@ def _make_panel_class():
             self._oneclick_btn.pack(side=tk.LEFT, padx=(8, 0))
             self._cancel_btn = ttk.Button(btn, text="取消", command=self._cancel_current, state=tk.DISABLED)
             self._cancel_btn.pack(side=tk.LEFT, padx=(8, 0))
+            eng_cb = ttk.Combobox(
+                btn, textvariable=self.engine_var, values=list(nt.ENGINE_LABELS.values()),
+                state="readonly", width=30,
+            )
+            eng_cb.pack(side=tk.RIGHT)
+            eng_cb.bind("<<ComboboxSelected>>", self._on_engine_selected)
+            ttk.Label(btn, text="语音引擎：", style="Card.TLabel").pack(side=tk.RIGHT)
             out = ttk.Frame(outer, style="Card.TFrame")
             out.pack(fill=tk.X, pady=(2, 2))
             ttk.Checkbutton(
@@ -181,10 +323,19 @@ def _make_panel_class():
             ttk.Button(out, text="更改…", command=self._choose_out_dir).pack(side=tk.RIGHT, padx=(0, 6))
 
             # Role table
+            vbar = ttk.Frame(outer, style="Card.TFrame")
+            self._voice_bar = vbar
+            ttk.Label(vbar, textvariable=self.voice_info_var, style="Muted.TLabel").pack(
+                side=tk.LEFT, fill=tk.X, expand=True
+            )
+            ttk.Button(vbar, text="打开声线文件夹", command=self._open_voices_dir).pack(side=tk.RIGHT)
+            ttk.Button(vbar, text="刷新声线", command=self._refresh_voices).pack(side=tk.RIGHT, padx=(0, 6))
             role_lab = ttk.Label(outer, text="角色配音（分析完成后可改声线）", style="Muted.TLabel")
             role_lab.pack(anchor=tk.W, pady=(6, 0))
+            self._role_label = role_lab
             role_wrap = ttk.Frame(outer, style="Card.TFrame")
             role_wrap.pack(fill=tk.BOTH, expand=False)
+            self._role_wrap = role_wrap
             self._role_canvas = tk.Canvas(role_wrap, height=88, highlightthickness=0)
             self.app.style_text_widget(self._role_canvas) if hasattr(self.app, "style_text_widget") else None
             try:
@@ -207,6 +358,7 @@ def _make_panel_class():
             )
             self._render_role_table([])
             self._build_preset_refs(outer)
+            self._update_engine_widgets()
 
             self._make_progress(outer)
             self._make_log(outer)
@@ -282,8 +434,21 @@ def _make_panel_class():
             ttk.Label(header, text="首句", style="Muted.TLabel", width=22).pack(side=tk.LEFT)
             ttk.Label(header, text="句数", style="Muted.TLabel", width=6).pack(side=tk.LEFT)
             ttk.Label(header, text="声线", style="Muted.TLabel").pack(side=tk.LEFT)
-            labels = [lab for _pid, lab in self.PRESET_LABELS]
-            id_by_label = {lab: pid for pid, lab in self.PRESET_LABELS}
+            is_itts = self._engine == nt.ENGINE_INDEXTTS2
+            if is_itts:
+                labels = self._voice_labels()
+                id_by_label = self._voice_by_label()
+                role_voices = nt.default_role_voices(rows, self._voices, keep=self._role_voice_choice)
+            else:
+                labels = [lab for _pid, lab in self.PRESET_LABELS]
+                id_by_label = {lab: pid for pid, lab in self.PRESET_LABELS}
+                role_voices = {}
+            if is_itts and not self._voices:
+                ttk.Label(
+                    self._role_inner,
+                    text=f"（声线库是空的：把参考音频放进 {self._voices_dir()} 后点「刷新声线」）",
+                    style="Muted.TLabel",
+                ).pack(anchor=tk.W, pady=4)
             if not rows:
                 ttk.Label(
                     self._role_inner, text="（还没有分析结果）", style="Muted.TLabel"
@@ -299,15 +464,26 @@ def _make_panel_class():
                     first = first[:20] + "…"
                 ttk.Label(fr, text=first, style="Muted.TLabel", width=22).pack(side=tk.LEFT)
                 ttk.Label(fr, text=str(row.get("line_count") or 0), style="Card.TLabel", width=6).pack(side=tk.LEFT)
-                preset = nt.normalize_preset_id(row.get("preset") or nt.DEFAULT_NARRATOR_PRESET)
-                label = nt.preset_choice_label(preset)
+                if is_itts:
+                    label = self._voice_label(role_voices.get(str(row.get("id")), ""))
+                else:
+                    preset = nt.normalize_preset_id(row.get("preset") or nt.DEFAULT_NARRATOR_PRESET)
+                    label = nt.preset_choice_label(preset)
                 var = tk.StringVar(value=label)
                 cb = ttk.Combobox(fr, textvariable=var, values=labels, state="readonly", width=44)
                 cb.pack(side=tk.LEFT, fill=tk.X, expand=True)
                 rec = {"id": row.get("id"), "var": var, "id_by_label": id_by_label}
                 self._role_rows.append(rec)
 
+        def _role_voices_from_table(self) -> Dict[str, str]:
+            """IndexTTS2: role id → voice name (defaults filled for untouched rows)."""
+            rows = (self._script or {}).get("characters") or []
+            self._remember_role_choices()
+            return nt.default_role_voices(rows, self._voices, keep=self._role_voice_choice)
+
         def _role_presets_from_table(self) -> Dict[str, str]:
+            if self._engine == nt.ENGINE_INDEXTTS2:
+                return {}
             mapping = {}
             for rec in self._role_rows:
                 lab = (rec["var"].get() or "").strip()
@@ -395,6 +571,13 @@ def _make_panel_class():
             self.out_dir_var.set(str(get_tts_output_dir_config()))
             self.export_wav_var.set(bool(get_tts_export_wav_config()))
             self.model_var.set(resolve_novel_tts_ollama_model_choice())
+            engine = self._config_engine()
+            if engine != self._engine:
+                self.engine_var.set(nt.ENGINE_LABELS[engine])
+                self._on_engine_selected()
+            else:
+                self._reload_voices(log=False)
+                self._rerender_roles()
 
         # ---------------------------------------------------------- models
         def _on_model_selected(self, _event=None) -> None:
@@ -526,6 +709,7 @@ def _make_panel_class():
             self._source_sha = __import__("hashlib").sha256(source_text.encode("utf-8")).hexdigest()
             if not (self.title_var.get() or "").strip():
                 self.title_var.set(script.get("title") or "")
+            self._role_voice_choice = {}
             self._render_role_table(script.get("characters") or [])
             for note in script.get("attribution_notes") or []:
                 self._log("· " + note)
@@ -548,6 +732,14 @@ def _make_panel_class():
             refs = self._collect_preset_refs()
             script["preset_refs"] = refs
             self._save_preset_refs()
+            if self._engine == nt.ENGINE_INDEXTTS2:
+                voices = self._role_voices_from_table()
+                script["role_voices"] = voices
+                script["segments"] = nt.apply_role_voices(script.get("segments") or [], voices)
+                for row in script.get("characters") or []:
+                    if row.get("id") in voices:
+                        row["voice"] = voices[row["id"]]
+            script["engine"] = self._engine
             script["title"] = self._current_title()
             return script
 
@@ -556,15 +748,37 @@ def _make_panel_class():
             if not script:
                 return
             tts_root = get_tts_root_config()
-            try:
-                py = nt.tts_python(tts_root)
-            except FileNotFoundError as e:
-                messagebox.showerror(
-                    "未找到 CosyVoice 环境",
-                    f"{e}\n\n请在「⚙ 设定」里把 TTS 根目录指到 CosyVoice 安装位置（默认 D:\\workspace\\king\\tts）。",
-                    parent=self,
-                )
-                return
+            engine = self._engine
+            itts_root = self._indextts_root()
+            if engine == nt.ENGINE_INDEXTTS2:
+                self._reload_voices(log=False)
+                if not self._voices:
+                    messagebox.showerror(
+                        "声线库是空的",
+                        f"请把参考音频（*_prompt.wav，或长音频后点「刷新声线」）放进：\n{self._voices_dir()}",
+                        parent=self,
+                    )
+                    return
+                try:
+                    py = nt.indextts_python(itts_root)
+                except FileNotFoundError as e:
+                    messagebox.showerror(
+                        "未找到 IndexTTS2 环境",
+                        f"{e}\n\n请在「⚙ 设定」里把 IndexTTS2 目录指到安装位置（默认 D:\\workspace\\king\\indextts2），"
+                        "或把语音引擎切回 CosyVoice2。",
+                        parent=self,
+                    )
+                    return
+            else:
+                try:
+                    py = nt.tts_python(tts_root)
+                except FileNotFoundError as e:
+                    messagebox.showerror(
+                        "未找到 CosyVoice 环境",
+                        f"{e}\n\n请在「⚙ 设定」里把 TTS 根目录指到 CosyVoice 安装位置（默认 D:\\workspace\\king\\tts）。",
+                        parent=self,
+                    )
+                    return
             worker = Path(__file__).resolve().parent / "novel_tts_worker.py"
             if not worker.is_file():
                 messagebox.showerror("缺少脚本", f"未找到 {worker}", parent=self)
@@ -597,6 +811,13 @@ def _make_panel_class():
                 "progress_file": str(paths["progress"]),
                 "export_mp3": True,
                 "export_wav": bool(self.export_wav_var.get()),
+                "engine": engine,
+                "indextts_root": str(itts_root),
+                "voice_paths": {v["name"]: v["path"] for v in self._voices},
+                "ollama_host": nt.DEFAULT_OLLAMA_HOST,
+                "vram_guard_mib": nt.VRAM_GUARD_MIB,
+                "hf_home": r"D:\workspace\king\hf-cache",
+                "modelscope_cache": r"D:\workspace\king\tts\modelscope-cache",
             }
             job_path = paths["folder"] / "job.json"
             nt.write_json(job_path, job)
@@ -611,7 +832,10 @@ def _make_panel_class():
             self.progress_var.set(100.0 * done / total if total else 0.0)
             self.progress_text_var.set(f"准备合成：{done}/{total} 已存在，待合成 {len(pending)}")
             self._set_busy(True, "synth")
-            self._log(f"开始合成「{script['title']}」→ {paths['folder']}（续跑跳过 {done} 段）")
+            self._log(f"开始合成「{script['title']}」（{nt.ENGINE_LABELS[engine]}）→ {paths['folder']}（续跑跳过 {done} 段）")
+            if engine == nt.ENGINE_INDEXTTS2:
+                for rid, vname in (script.get("role_voices") or {}).items():
+                    self._log(f"  {rid} → {self._voice_label(vname)}")
             self.app._set_status(f"小说朗读：正在合成 {len(pending)} 段…")
 
             def work() -> None:
@@ -619,6 +843,21 @@ def _make_panel_class():
                     popen_kw: dict = {}
                     if os.name == "nt":
                         popen_kw["creationflags"] = subprocess.CREATE_NO_WINDOW  # type: ignore[attr-defined]
+                    env = dict(os.environ)
+                    env["PYTHONIOENCODING"] = "utf-8"
+                    env["PYTHONUTF8"] = "1"
+                    if engine == nt.ENGINE_INDEXTTS2:
+                        env.setdefault("HF_HOME", r"D:\workspace\king\hf-cache")
+                        env.setdefault("HF_HUB_CACHE", r"D:\workspace\king\hf-cache\hub")
+                        env.setdefault("MODELSCOPE_CACHE", r"D:\workspace\king\tts\modelscope-cache")
+                        env.pop("VIRTUAL_ENV", None)
+                        try:
+                            dropped = nt.ollama_unload_all(nt.DEFAULT_OLLAMA_HOST)
+                            if dropped:
+                                self._emit(("log", f"已从显存卸载 Ollama 模型：{', '.join(dropped)}"))
+                        except Exception:
+                            pass
+                    popen_kw["env"] = env
                     proc = subprocess.Popen(
                         [str(py), str(worker), "--job", str(job_path)],
                         cwd=str(Path(__file__).resolve().parent),
@@ -684,6 +923,10 @@ def _make_panel_class():
                 if self._model_combo is not None:
                     self._model_combo["values"] = values
                 self.model_var.set(chosen or DEFAULT_OLLAMA_MODEL)
+            elif kind == "voices_refreshed":
+                self._remember_role_choices()
+                self._reload_voices()
+                self._rerender_roles()
             elif kind == "analyzed":
                 _, script, then_synth, text = ev
                 self._apply_script(script, text)

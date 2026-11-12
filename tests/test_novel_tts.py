@@ -416,3 +416,165 @@ def test_script_from_parts_roundtrip():
     json.dumps(script, ensure_ascii=False)
     ids = [s["id"] for s in script["segments"]]
     assert ids == list(range(1, len(ids) + 1))
+
+
+# ---------------------------------------------------------------------------
+# IndexTTS2 voice library / engine config
+# ---------------------------------------------------------------------------
+
+
+def _touch_wav(path):
+    path.write_bytes(b"RIFF" + b"\0" * 60)
+    return path
+
+
+def test_normalize_engine_defaults_to_indextts2():
+    assert nt.normalize_engine(None) == nt.ENGINE_INDEXTTS2
+    assert nt.normalize_engine("") == nt.ENGINE_INDEXTTS2
+    assert nt.normalize_engine("cosyvoice2") == nt.ENGINE_COSYVOICE2
+    assert nt.normalize_engine("CosyVoice") == nt.ENGINE_COSYVOICE2
+    assert nt.normalize_engine("IndexTTS") == nt.ENGINE_INDEXTTS2
+    assert nt.normalize_engine("bogus") == nt.ENGINE_INDEXTTS2
+    assert set(nt.ENGINE_LABELS) == {nt.ENGINE_INDEXTTS2, nt.ENGINE_COSYVOICE2}
+
+
+def test_discover_voices_lists_prompt_wavs_with_descriptions(tmp_path):
+    vdir = tmp_path / "voices"
+    vdir.mkdir()
+    for name in ("御姐音1", "轻声少女音", "新声音"):
+        _touch_wav(vdir / f"{name}_prompt.wav")
+    (vdir / "御姐音1.mp3").write_bytes(b"x")  # source next to its prompt: ignored
+    (vdir / "notes.txt").write_text("x", encoding="utf-8")
+    path = nt.ensure_voices_json(vdir)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data["御姐音1"]["description"] == "成熟御姐女声"
+    assert "新声音" not in data  # no invented description for unknown clips
+    voices = nt.discover_voices(vdir)
+    names = [v["name"] for v in voices]
+    assert names[0] == "御姐音1"  # default narrator first
+    assert set(names) == {"御姐音1", "轻声少女音", "新声音"}
+    by = {v["name"]: v for v in voices}
+    assert by["轻声少女音"]["description"] == "轻柔少女声"
+    assert by["新声音"]["description"] == ""
+    assert nt.voice_choice_label(by["御姐音1"]) == "御姐音1 — 成熟御姐女声"
+    assert nt.voice_choice_label(by["新声音"]) == "新声音"
+
+
+def test_voices_json_user_edits_win_and_are_not_overwritten(tmp_path):
+    vdir = tmp_path / "voices"
+    vdir.mkdir()
+    _touch_wav(vdir / "御姐音1_prompt.wav")
+    _touch_wav(vdir / "大叔_prompt.wav")
+    (vdir / "voices.json").write_text(
+        json.dumps({"御姐音1": "我自己的描述", "大叔": {"description": "低沉男声", "gender": "男"}},
+                   ensure_ascii=False),
+        encoding="utf-8",
+    )
+    nt.ensure_voices_json(vdir)
+    assert json.loads((vdir / "voices.json").read_text(encoding="utf-8"))["御姐音1"] == "我自己的描述"
+    by = {v["name"]: v for v in nt.discover_voices(vdir)}
+    assert by["御姐音1"]["description"] == "我自己的描述"
+    assert by["大叔"]["gender"] == "男"
+
+
+def test_broken_voices_json_falls_back_to_seed(tmp_path):
+    vdir = tmp_path / "voices"
+    vdir.mkdir()
+    _touch_wav(vdir / "蜘蛛女_prompt.wav")
+    (vdir / "voices.json").write_text("{not json", encoding="utf-8")
+    by = {v["name"]: v for v in nt.discover_voices(vdir)}
+    assert "蜘蛛女" in by["蜘蛛女"]["description"]
+    assert nt.discover_voices(tmp_path / "missing") == []
+
+
+def test_untrimmed_voice_sources_and_clip_start(tmp_path):
+    vdir = tmp_path / "voices"
+    vdir.mkdir()
+    (vdir / "已截.mp3").write_bytes(b"x")
+    _touch_wav(vdir / "已截_prompt.wav")
+    (vdir / "新的.mp4").write_bytes(b"x")
+    (vdir / "新的2.wav").write_bytes(b"x")
+    (vdir / "readme.txt").write_text("x", encoding="utf-8")
+    names = [p.name for p in nt.untrimmed_voice_sources(vdir)]
+    assert names == ["新的.mp4", "新的2.wav"]
+    assert nt.prompt_clip_start(10) == 0.0
+    assert nt.prompt_clip_start(20) == 2.0
+    assert nt.prompt_clip_start(120) == 30.0
+    s = nt.prompt_clip_start(700)
+    assert 0 < s <= 700 - nt.PROMPT_CLIP_SECONDS
+
+
+def _voices(*specs):
+    return [{"name": n, "path": f"/v/{n}_prompt.wav", "description": "", "gender": g} for n, g in specs]
+
+
+def test_default_role_voices_narrator_female_cycle_and_male_fallback():
+    voices = _voices(("御姐音1", "女"), ("轻声少女音", "女"), ("蜘蛛女", "女"))
+    chars = [
+        {"id": "旁白", "preset": "narrator_storyteller"},
+        {"id": "角色1", "gender": "女", "preset": "female_mature"},
+        {"id": "角色2", "gender": "女", "preset": "female_lively"},
+        {"id": "角色3", "gender": "女"},
+        {"id": "角色4", "gender": "男", "preset": "male_young"},
+    ]
+    m = nt.default_role_voices(chars, voices)
+    assert m["旁白"] == "御姐音1"
+    assert m["角色1"] == "轻声少女音"
+    assert m["角色2"] == "蜘蛛女"
+    assert m["角色3"] == "轻声少女音"  # cycles
+    assert m["角色4"] == "御姐音1"  # no male voice → narrator, user picks
+    # user edits are kept; stale names are dropped
+    m2 = nt.default_role_voices(chars, voices, keep={"角色1": "蜘蛛女", "角色2": "已删除"})
+    assert m2["角色1"] == "蜘蛛女" and m2["角色2"] == "轻声少女音"
+    # a voice marked 男 in voices.json is used for male roles
+    m3 = nt.default_role_voices(chars, voices + _voices(("大叔", "男")))
+    assert m3["角色4"] == "大叔"
+    assert nt.default_role_voices(chars, []) == {}
+
+
+def test_apply_role_voices_and_resolve_path():
+    segs = [
+        {"id": 0, "speaker": "旁白", "tts_text": "a"},
+        {"id": 1, "speaker": "角色1", "tts_text": "b"},
+        {"id": 2, "speaker": "角色9", "tts_text": "c"},
+    ]
+    out = nt.apply_role_voices(segs, {"旁白": "御姐音1", "角色1": "蜘蛛女"})
+    assert [s["voice"] for s in out] == ["御姐音1", "蜘蛛女", "御姐音1"]
+    assert "voice" not in segs[0]  # input untouched
+    paths = {"御姐音1": "/a.wav", "蜘蛛女": "/b.wav"}
+    assert nt.resolve_voice_path("蜘蛛女", paths) == "/b.wav"
+    assert nt.resolve_voice_path("没有", paths, "御姐音1") == "/a.wav"
+    assert nt.resolve_voice_path("没有", paths, "也没有") in {"/a.wav", "/b.wav"}
+
+
+def test_segment_signatures_redo_changed_voices(tmp_path):
+    segdir = tmp_path / "segments"
+    segdir.mkdir()
+    segs = [{"id": 0, "tts_text": "你好", "voice": "A"}, {"id": 1, "tts_text": "再见", "voice": "A"}]
+    sig = {str(s["id"]): nt.segment_signature("indextts2", s, s["voice"]) for s in segs}
+    for s in segs:
+        nt.segment_wav_path(segdir, s).write_bytes(b"R" * 100)
+        nt.save_segment_signature(segdir, s["id"], sig[str(s["id"])])
+    assert nt.invalidate_changed_segments(segs, segdir, sig) == 0
+    changed = dict(sig)
+    changed["1"] = nt.segment_signature("indextts2", segs[1], "B")
+    assert changed["1"] != sig["1"]
+    assert nt.segment_signature("cosyvoice2", segs[1], "A") != sig["1"]
+    assert nt.invalidate_changed_segments(segs, segdir, changed) == 1
+    assert nt.segment_wav_path(segdir, segs[0]).is_file()
+    assert not nt.segment_wav_path(segdir, segs[1]).is_file()
+    assert [s["id"] for s in nt.pending_segments(segs, segdir)] == [1]
+
+
+def test_indextts_python_and_voice_dir(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        nt.indextts_python(tmp_path)
+    py = tmp_path / ".venv" / "bin" / "python"
+    py.parent.mkdir(parents=True)
+    py.write_text("", encoding="utf-8")
+    assert nt.indextts_python(tmp_path) == py
+    assert nt.indextts_voices_dir(tmp_path) == tmp_path / "samples" / "voices"
+
+
+def test_ollama_unload_all_without_server_is_quiet():
+    assert nt.ollama_unload_all("http://127.0.0.1:9") == []
