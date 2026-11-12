@@ -322,3 +322,53 @@ def test_tts_panel_voice_library_and_engine_switch(cfg, monkeypatch):
         assert "新声音" in [v["name"] for v in p._voices]
     finally:
         app._on_app_close()
+
+
+@pytest.mark.skipif(not _can_open_display(), reason="needs a display for Tk")
+def test_tts_analysis_stops_for_voice_assignment(cfg, monkeypatch):
+    from tkinter import messagebox
+    import novel_tts as nt
+
+    for name in ("askyesno", "showinfo", "showwarning", "showerror"):
+        monkeypatch.setattr(messagebox, name, lambda *a, **k: False)
+    monkeypatch.setattr(main, "migrate_video_cookies_store", lambda *a, **k: [])
+    monkeypatch.setattr(main, "list_ollama_models_for_ui", lambda: [])
+    main.set_ui_last_tab_config("tts")
+    app = main.App()
+    try:
+        app.withdraw()
+        app.update()
+        p = app._panels["tts"]
+        assert not hasattr(p, "_start_oneclick")
+        assert str(p._synth_btn.cget("text")) == "开始生成"
+        assert str(p._synth_btn.cget("state")) == "disabled"
+        calls = []
+        monkeypatch.setattr(p, "_run_synth", lambda: calls.append(1))
+        text = "夜深了。「走吧。」"
+        p._set_text(text)
+        script = nt.script_from_parts(
+            text,
+            [
+                {"type": "narration", "speaker": "旁白", "text": "夜深了。"},
+                {"type": "dialogue", "speaker": "女孩", "text": "「走吧。」"},
+            ],
+            title="测试",
+            characters=[{"id": "女孩", "gender": "女", "age": "年轻"}],
+        )
+        p._set_busy(True, "analyze")
+        p._handle_event(("analyzed", script, text))
+        app.update()
+        assert calls == []  # never auto-starts synthesis
+        assert p._busy is False
+        assert "开始生成" in p.progress_text_var.get()
+        assert str(p._synth_btn.cget("state")) == "normal"
+        assert p._role_rows  # role table shown with pre-filled voices
+        assert all(r["var"].get() for r in p._role_rows)
+        p._start_synth()
+        assert calls == [1]
+        # text edited after analysis → asks first (declined here)
+        p._set_text(text + "又下雨了。")
+        p._start_synth()
+        assert calls == [1]
+    finally:
+        app._on_app_close()

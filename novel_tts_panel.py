@@ -67,6 +67,7 @@ def bind(ns: dict) -> None:
 def _make_panel_class():
     class NovelTtsPanel(ToolPanel):  # type: ignore[misc,valid-type]
         TAB_TITLE = "小说朗读"
+        ANALYZED_STATUS = "角色分析完成，请为每个角色选择声线后点『开始生成』"
         PRESET_LABELS = [(pid, nt.preset_choice_label(pid)) for pid in nt.VOICE_PRESETS]
 
         def __init__(self, master, app) -> None:
@@ -98,7 +99,6 @@ def _make_panel_class():
             self._cancel_btn = None
             self._analyze_btn = None
             self._synth_btn = None
-            self._oneclick_btn = None
             self._reload_voices(log=False)
             self._build()
             self._start_polling()
@@ -255,7 +255,7 @@ def _make_panel_class():
 
             hint = ttk.Label(
                 outer,
-                text="把小说粘贴到下面（或导入 / 拖入 .txt）。先「分析角色」核对声线，再「生成语音」；也可以「一键生成」。默认用 IndexTTS2 按声线库里的参考音频克隆声音；合成前会先把 Qwen 从显存卸掉。可取消、可续跑。",
+                text="把小说粘贴到下面（或导入 / 拖入 .txt）。先点「分析角色」，分析完会停在下面的角色表，为每个角色选好声线（已预填默认值）后再点「开始生成」。默认用 IndexTTS2 按声线库里的参考音频克隆声音；合成前会先把 Qwen 从显存卸掉。可取消、可续跑。",
                 style="Muted.TLabel",
                 wraplength=980,
                 justify=tk.LEFT,
@@ -294,12 +294,10 @@ def _make_panel_class():
             ttk.Button(btn, text="导入 txt", command=self._import_txt).pack(side=tk.LEFT)
             self._analyze_btn = ttk.Button(btn, text="分析角色", command=self._start_analyze)
             self._analyze_btn.pack(side=tk.LEFT, padx=(8, 0))
-            self._synth_btn = ttk.Button(btn, text="生成语音", command=self._start_synth, state=tk.DISABLED)
-            self._synth_btn.pack(side=tk.LEFT, padx=(8, 0))
-            self._oneclick_btn = ttk.Button(
-                btn, text="一键生成", command=self._start_oneclick, style="Primary.TButton"
+            self._synth_btn = ttk.Button(
+                btn, text="开始生成", command=self._start_synth, state=tk.DISABLED, style="Primary.TButton"
             )
-            self._oneclick_btn.pack(side=tk.LEFT, padx=(8, 0))
+            self._synth_btn.pack(side=tk.LEFT, padx=(8, 0))
             self._cancel_btn = ttk.Button(btn, text="取消", command=self._cancel_current, state=tk.DISABLED)
             self._cancel_btn.pack(side=tk.LEFT, padx=(8, 0))
             eng_cb = ttk.Combobox(
@@ -362,7 +360,7 @@ def _make_panel_class():
 
             self._make_progress(outer)
             self._make_log(outer)
-            self._busy_btns = [self._analyze_btn, self._synth_btn, self._oneclick_btn]
+            self._busy_btns = [self._analyze_btn, self._synth_btn]
 
         def _build_preset_refs(self, parent) -> None:
             self._refs_visible = False
@@ -603,8 +601,6 @@ def _make_panel_class():
             state_idle = tk.DISABLED if busy else tk.NORMAL
             if self._analyze_btn:
                 self._analyze_btn.configure(state=state_idle)
-            if self._oneclick_btn:
-                self._oneclick_btn.configure(state=state_idle)
             if self._synth_btn:
                 can = (not busy) and self._script is not None
                 self._synth_btn.configure(state=tk.NORMAL if can else tk.DISABLED)
@@ -648,30 +644,31 @@ def _make_panel_class():
             if not text:
                 messagebox.showwarning("提示", "请先粘贴或导入小说文本。", parent=self)
                 return
-            self._run_analyze(text, then_synth=False)
+            self._run_analyze(text)
+
+        def _text_changed_since_analysis(self) -> bool:
+            text = self._get_text().strip()
+            if not text or not self._source_sha:
+                return False
+            return __import__("hashlib").sha256(text.encode("utf-8")).hexdigest() != self._source_sha
 
         def _start_synth(self) -> None:
+            """Only entry point for synthesis: the user confirms voices first."""
             if self._busy:
                 return
             if not self._script:
-                messagebox.showwarning("提示", "请先点「分析角色」，或直接「一键生成」。", parent=self)
+                messagebox.showwarning("提示", "请先点「分析角色」，再为每个角色选声线。", parent=self)
                 return
+            if self._text_changed_since_analysis():
+                if not messagebox.askyesno(
+                    "文本已修改",
+                    "分析之后文本又改过了，角色表可能对不上。\n\n仍按上次的分析结果生成吗？（选「否」可重新点「分析角色」）",
+                    parent=self,
+                ):
+                    return
             self._run_synth()
 
-        def _start_oneclick(self) -> None:
-            if self._busy:
-                return
-            text = self._get_text().strip()
-            if not text:
-                messagebox.showwarning("提示", "请先粘贴或导入小说文本。", parent=self)
-                return
-            sha = __import__("hashlib").sha256(text.encode("utf-8")).hexdigest()
-            if self._script and self._source_sha == sha:
-                self._run_synth()
-            else:
-                self._run_analyze(text, then_synth=True)
-
-        def _run_analyze(self, text: str, then_synth: bool) -> None:
+        def _run_analyze(self, text: str) -> None:
             self._cancel.clear()
             model = (self.model_var.get() or "").strip() or resolve_novel_tts_ollama_model_choice() or DEFAULT_OLLAMA_MODEL
             try:
@@ -694,7 +691,7 @@ def _make_panel_class():
                         on_progress=lambda m: self._emit(("log", m)),
                         cancel_check=self._cancel.is_set,
                     )
-                    self._emit(("analyzed", script, then_synth, text))
+                    self._emit(("analyzed", script, text))
                 except Exception as e:
                     if self._cancel.is_set() or "cancelled" in str(e).lower():
                         self._emit(("cancelled", "analyze"))
@@ -715,7 +712,7 @@ def _make_panel_class():
                 self._log("· " + note)
             nseg = len(script.get("segments") or [])
             nch = len(script.get("characters") or [])
-            self._log(f"分析完成：{nseg} 个片段，{nch} 个角色。可改声线后点「生成语音」。")
+            self._log(f"分析完成：{nseg} 个片段，{nch} 个角色。请为每个角色选择声线后点「开始生成」。")
 
         def _prepared_script(self) -> Optional[Dict[str, Any]]:
             if not self._script:
@@ -928,16 +925,18 @@ def _make_panel_class():
                 self._reload_voices()
                 self._rerender_roles()
             elif kind == "analyzed":
-                _, script, then_synth, text = ev
+                # Stop here: the user assigns voices, then clicks 开始生成.
+                _, script, text = ev
                 self._apply_script(script, text)
+                self._set_busy(False)
                 self.progress_var.set(100.0)
-                self.progress_text_var.set("角色分析完成")
-                self.app._set_status("小说朗读：角色分析完成")
-                if then_synth and not self._cancel.is_set():
-                    self._set_busy(False)
-                    self._run_synth()
-                else:
-                    self._set_busy(False)
+                self.progress_text_var.set(self.ANALYZED_STATUS)
+                self.app._set_status("小说朗读：" + self.ANALYZED_STATUS)
+                if self._synth_btn is not None:
+                    try:
+                        self._synth_btn.focus_set()
+                    except Exception:
+                        pass
             elif kind == "progress":
                 info = ev[1] or {}
                 pct = float(info.get("percent") or 0.0)
