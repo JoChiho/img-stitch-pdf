@@ -101,10 +101,22 @@ def test_themes_define_the_same_keys():
             assert hasattr(main.App, f"UI_{k}") or main.tk is None, k
 
 
+def test_video_translate_config_defaults_and_roundtrip(cfg):
+    assert main.get_video_translate_target_language_config() == "zh-Hans"
+    assert main.get_video_translate_keep_srt_config() is False
+    assert main.set_video_translate_target_language_config(" ja ") == "ja"
+    assert main.get_video_translate_target_language_config() == "ja"
+    assert main.set_video_translate_keep_srt_config(True) is True
+    assert main.get_video_translate_keep_srt_config() is True
+    main.set_ui_last_tab_config("translate")
+    assert main.get_ui_last_tab_config() == "translate"
+    assert main.get_video_translate_target_language_config() == "ja"
+
+
 def test_tab_keys_and_titles():
-    assert main.UI_TAB_KEYS == ("pdf", "ocr", "video", "gallery", "upscale", "tts")
+    assert main.UI_TAB_KEYS == ("pdf", "ocr", "video", "gallery", "upscale", "translate", "tts")
     assert [main.UI_TAB_TITLES[k] for k in main.UI_TAB_KEYS] == [
-        "图片转 PDF", "OCR 翻译", "视频下载", "图集下载", "视频放大", "小说朗读",
+        "图片转 PDF", "OCR 翻译", "视频下载", "图集下载", "视频放大", "视频翻译", "小说朗读",
     ]
 
 
@@ -114,8 +126,9 @@ def test_dialog_names_are_kept_as_aliases():
     assert main.VideoDownloadDialog is main.VideoDownloadPanel
     assert main.GalleryDownloadDialog is main.GalleryDownloadPanel
     assert main.VideoUpscaleDialog is main.VideoUpscalePanel
+    assert main.VideoTranslateDialog is main.VideoTranslatePanel
     assert main.NovelTtsDialog is main.NovelTtsPanel
-    for cls in (main.VideoDownloadPanel, main.GalleryDownloadPanel, main.VideoUpscalePanel, main.NovelTtsPanel):
+    for cls in (main.VideoDownloadPanel, main.GalleryDownloadPanel, main.VideoUpscalePanel, main.VideoTranslatePanel, main.NovelTtsPanel):
         assert issubclass(cls, main.ToolPanel)
 
 
@@ -185,7 +198,7 @@ def test_app_builds_every_tab_and_routes_drops(cfg, monkeypatch):
             app.update()
             assert app._current_tab_key() == key
             assert main.get_ui_last_tab_config() == key
-        assert set(app._panels) == {"video", "gallery", "upscale", "tts"}
+        assert set(app._panels) == {"video", "gallery", "upscale", "translate", "tts"}
         for panel in app._panels.values():
             assert panel.winfo_exists()
             assert panel.is_busy() is False
@@ -229,6 +242,12 @@ def test_app_builds_every_tab_and_routes_drops(cfg, monkeypatch):
         body = app._panels["tts"]._get_text()
         assert "春天的故事" in body
         assert app._panels["tts"].title_var.get().startswith("春天")
+
+        # video dropped on 视频翻译 stays on that tab
+        app.select_tab("translate")
+        assert app.route_dropped_paths([str(vid)]) == "translate"
+        assert app._current_tab_key() == "translate"
+        assert app._panels["translate"]._files == [vid]
 
         # busy panel shows in the status bar + tab title
         up = app._panels["upscale"]

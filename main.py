@@ -9,7 +9,7 @@
 可选：本地 EN→ZH 图片翻译（EasyOCR + Ollama / Argos），将中文绘制到
 原图目录下新建子文件夹 ``translated_zh/``（不与原图同级混放，便于清理），再走同一套多页 PDF 导出。
 
-界面为标签页：图片转 PDF · OCR 翻译 · 视频下载（yt-dlp，`video_dl.py`）· 图集下载（gallery-dl，`gallery_fetch.py`）· 视频放大（Real-ESRGAN，`video_upscale.py`）。
+界面为标签页：图片转 PDF · OCR 翻译 · 视频下载（yt-dlp，`video_dl.py`）· 图集下载（gallery-dl，`gallery_fetch.py`）· 视频放大（Real-ESRGAN，`video_upscale.py`）· 视频翻译（`video_translate.py`）· 小说朗读。
 """
 
 from __future__ import annotations
@@ -1093,13 +1093,14 @@ def set_video_no_playlist_config(value: bool) -> bool:
 
 # ---------------------------------------------------------------- UI preferences (tabs / window / theme)
 
-UI_TAB_KEYS: Tuple[str, ...] = ("pdf", "ocr", "video", "gallery", "upscale", "tts")
+UI_TAB_KEYS: Tuple[str, ...] = ("pdf", "ocr", "video", "gallery", "upscale", "translate", "tts")
 UI_TAB_TITLES: Dict[str, str] = {
     "pdf": "图片转 PDF",
     "ocr": "OCR 翻译",
     "video": "视频下载",
     "gallery": "图集下载",
     "upscale": "视频放大",
+    "translate": "视频翻译",
     "tts": "小说朗读",
 }
 UI_THEMES: Dict[str, Dict[str, str]] = {
@@ -2624,6 +2625,43 @@ def set_video_upscale_encoder_config(value: str) -> str:
     return key
 
 
+
+def get_video_translate_target_language_config() -> str:
+    """Return persisted ``video_translate_target_language`` (default zh-Hans)."""
+    import video_translate as vt
+
+    raw = load_config().get("video_translate_target_language")
+    return vt.normalize_target_language(raw if isinstance(raw, str) else None)
+
+
+def set_video_translate_target_language_config(value: str) -> str:
+    import video_translate as vt
+
+    key = vt.normalize_target_language(value)
+    data = load_config()
+    data["video_translate_target_language"] = key
+    save_config(data)
+    return key
+
+
+def get_video_translate_keep_srt_config() -> bool:
+    """Return persisted ``video_translate_keep_srt`` (default False)."""
+    raw = load_config().get("video_translate_keep_srt")
+    if raw is None:
+        return False
+    if isinstance(raw, str):
+        return raw.strip().lower() in ("1", "true", "yes", "on")
+    return bool(raw)
+
+
+def set_video_translate_keep_srt_config(value: bool) -> bool:
+    flag = bool(value)
+    data = load_config()
+    data["video_translate_keep_srt"] = flag
+    save_config(data)
+    return flag
+
+
 class VideoUpscalePanel(ToolPanel):
     """「视频放大」标签页：Real-ESRGAN ncnn-vulkan 分段放大长视频。
 
@@ -3179,6 +3217,424 @@ class VideoUpscalePanel(ToolPanel):
 VideoUpscaleDialog = VideoUpscalePanel
 
 
+class VideoTranslatePanel(ToolPanel):
+    """「视频翻译」标签页：转录 + 翻译 + 把字幕硬烧进画面。
+
+    后台线程只往 ``self._events`` 放元组；Tk 只在主线程经 ``after()`` 轮询处理。
+    """
+
+    TAB_TITLE = "视频翻译"
+
+    def __init__(self, master, app: "App") -> None:
+        super().__init__(master, app)
+        import video_translate as vt
+
+        self._vt = vt
+        self._install_cancel = threading.Event()
+        self._tools: dict = {}
+        self._files: List[Path] = []
+
+        self.target_var = tk.StringVar(value=get_video_translate_target_language_config())
+        self.keep_srt_var = tk.BooleanVar(value=get_video_translate_keep_srt_config())
+        self.tool_var = tk.StringVar(value="正在检测 videocaptioner / ffmpeg…")
+
+        self._build()
+        self._start_polling()
+        self._probe_tools_async()
+
+    def drop_targets(self) -> list:
+        """Widgets that should accept dropped video files / folders."""
+        return [w for w in (self, getattr(self, "file_list", None)) if w is not None]
+
+    def add_dropped(self, paths: Sequence[Path]) -> int:
+        """Add dropped files / folders (top-level videos of a folder). Returns #videos found."""
+        found: List[Path] = []
+        for p in paths:
+            try:
+                if p.is_dir():
+                    for c in sorted(p.iterdir(), key=lambda q: natural_key(q.name)):
+                        if c.is_file() and self._vt.is_video_file(c):
+                            found.append(c)
+                elif p.is_file() and self._vt.is_video_file(p):
+                    found.append(p)
+            except OSError:
+                continue
+        if found:
+            self._add_paths(found)
+        return len(found)
+
+    def _build(self) -> None:
+        app = self.app
+        vt = self._vt
+        pad = {"padx": 10, "pady": (8, 0)}
+        root = ttk.Frame(self)
+        root.pack(fill=tk.BOTH, expand=True, padx=6, pady=(2, 8))
+
+        files_outer, files_fr = app._make_section(root, "视频文件（按顺序翻译；可把视频或文件夹拖到这里）")
+        files_outer.pack(fill=tk.X, **pad)
+        list_row = ttk.Frame(files_fr, style="Card.TFrame")
+        list_row.pack(fill=tk.X)
+        self.file_list = tk.Listbox(list_row, height=6, selectmode=tk.EXTENDED, exportselection=False)
+        app.style_listbox(self.file_list)
+        scroll = ttk.Scrollbar(list_row, orient=tk.VERTICAL, command=self.file_list.yview)
+        self.file_list.configure(yscrollcommand=scroll.set)
+        self.file_list.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        scroll.pack(side=tk.LEFT, fill=tk.Y)
+        btns = ttk.Frame(list_row, style="Card.TFrame")
+        btns.pack(side=tk.LEFT, fill=tk.Y, padx=(8, 0))
+        ttk.Button(btns, text="添加文件…", command=self._add_files).pack(fill=tk.X, pady=(0, 4))
+        ttk.Button(btns, text="添加文件夹…", command=self._add_folder).pack(fill=tk.X, pady=(0, 4))
+        ttk.Button(btns, text="移除选中", command=self._remove_selected).pack(fill=tk.X, pady=(0, 4))
+        ttk.Button(btns, text="清空", command=self._clear_files).pack(fill=tk.X)
+
+        opt_outer, opt_fr = app._make_section(root, "选项")
+        opt_outer.pack(fill=tk.X, **pad)
+
+        row1 = ttk.Frame(opt_fr, style="Card.TFrame")
+        row1.pack(fill=tk.X)
+        ttk.Label(row1, text="目标语言：", style="Card.TLabel").pack(side=tk.LEFT)
+        lang_values = [lab for _k, lab in vt.TARGET_LANGUAGES]
+        cur = self.target_var.get()
+        if vt.language_label(cur) not in lang_values:
+            lang_values = lang_values + [vt.language_label(cur)]
+        self._lang_combo = ttk.Combobox(row1, values=lang_values, width=24, state="readonly")
+        self._lang_combo.pack(side=tk.LEFT)
+        self._lang_combo.set(vt.language_label(cur))
+        self._lang_combo.bind("<<ComboboxSelected>>", self._on_lang_change)
+        ttk.Checkbutton(
+            row1,
+            text="同时在视频旁边保留字幕文件（.srt）",
+            variable=self.keep_srt_var,
+            command=self._on_keep_srt_toggle,
+        ).pack(side=tk.LEFT, padx=(16, 0))
+
+        row2 = ttk.Frame(opt_fr, style="Card.TFrame")
+        row2.pack(fill=tk.X, pady=(6, 0))
+        ttk.Label(row2, textvariable=self.tool_var, style="Muted.TLabel", wraplength=620, justify=tk.LEFT).pack(
+            side=tk.LEFT, fill=tk.X, expand=True
+        )
+        self._install_btn = ttk.Button(row2, text="安装 videocaptioner", command=self._install_videocaptioner)
+        self._ffmpeg_btn = ttk.Button(row2, text="安装 ffmpeg", command=self._install_ffmpeg)
+
+        run_outer, run_fr = app._make_section(root, "翻译", export=True)
+        run_outer.pack(fill=tk.BOTH, expand=True, **pad)
+        brow = ttk.Frame(run_fr, style="Card.TFrame")
+        brow.pack(fill=tk.X, pady=(0, 6))
+        self._start_btn = ttk.Button(brow, text="开始翻译", command=self._start, style="Primary.TButton")
+        self._start_btn.pack(side=tk.LEFT, padx=(0, 6))
+        self._cancel_btn = ttk.Button(brow, text="取消", command=self._cancel, state=tk.DISABLED)
+        self._cancel_btn.pack(side=tk.LEFT, padx=4)
+        self._open_dir_btn = ttk.Button(brow, text="打开所在文件夹", command=self._open_dir)
+        self._open_dir_btn.pack(side=tk.LEFT, padx=4)
+        self._make_progress(run_fr)
+        self._make_log(run_fr)
+
+    def _set_busy(self, busy: bool) -> None:
+        self._busy = busy
+        self._start_btn.configure(state=tk.DISABLED if busy else tk.NORMAL)
+        self._cancel_btn.configure(state=tk.NORMAL if busy else tk.DISABLED)
+        st = tk.DISABLED if busy else tk.NORMAL
+        self._install_btn.configure(state=st)
+        self._ffmpeg_btn.configure(state=st)
+
+    def _refresh_file_list(self) -> None:
+        self.file_list.delete(0, tk.END)
+        for p in self._files:
+            self.file_list.insert(tk.END, str(p))
+
+    def _add_paths(self, paths: Sequence[Path]) -> None:
+        existing = {str(p).lower() for p in self._files}
+        added = 0
+        for p in paths:
+            if not p.is_file() or not self._vt.is_video_file(p):
+                continue
+            key = str(p).lower()
+            if key in existing:
+                continue
+            self._files.append(p)
+            existing.add(key)
+            added += 1
+        self._refresh_file_list()
+        if added:
+            self._log(f"已添加 {added} 个视频")
+
+    def _add_files(self) -> None:
+        vt = self._vt
+        patterns = " ".join(f"*{ext}" for ext in vt.VIDEO_EXTS)
+        chosen = filedialog.askopenfilenames(
+            title="选择要翻译的视频",
+            filetypes=[("视频", patterns), ("所有文件", "*.*")],
+            parent=self,
+        )
+        if chosen:
+            self._add_paths([Path(p) for p in chosen])
+
+    def _add_folder(self) -> None:
+        chosen = filedialog.askdirectory(title="选择包含视频的文件夹", parent=self)
+        if not chosen:
+            return
+        root = Path(chosen)
+        found = []
+        try:
+            for p in sorted(root.iterdir()):
+                if p.is_file() and self._vt.is_video_file(p):
+                    found.append(p)
+        except OSError as e:
+            messagebox.showerror("读取失败", str(e), parent=self)
+            return
+        if not found:
+            messagebox.showinfo("提示", "这个文件夹里没有常见视频文件。", parent=self)
+            return
+        self._add_paths(found)
+
+    def _remove_selected(self) -> None:
+        sel = list(self.file_list.curselection())
+        if not sel:
+            return
+        for i in reversed(sel):
+            if 0 <= i < len(self._files):
+                del self._files[i]
+        self._refresh_file_list()
+
+    def _clear_files(self) -> None:
+        self._files.clear()
+        self._refresh_file_list()
+
+    def _on_lang_change(self, _evt=None) -> None:
+        label = self._lang_combo.get()
+        key = next((k for k, lab in self._vt.TARGET_LANGUAGES if lab == label), label)
+        self.target_var.set(set_video_translate_target_language_config(key))
+
+    def _on_keep_srt_toggle(self) -> None:
+        set_video_translate_keep_srt_config(bool(self.keep_srt_var.get()))
+
+    def _open_dir(self) -> None:
+        if self._files:
+            d = self._files[0].parent
+        else:
+            messagebox.showinfo("打开文件夹", "输出在源文件同目录。请先添加一个视频。", parent=self)
+            return
+        try:
+            d.mkdir(parents=True, exist_ok=True)
+            open_folder_in_explorer(d)
+        except Exception as e:
+            messagebox.showerror("打开失败", str(e), parent=self)
+
+    def _probe_tools_async(self) -> None:
+        vt = self._vt
+
+        def worker() -> None:
+            try:
+                info = vt.probe_tools()
+            except Exception as e:  # pragma: no cover
+                info = {"error": str(e), "videocaptioner": None, "ffmpeg": None}
+            self._emit(("tools", info))
+
+        threading.Thread(target=worker, daemon=True, name="vtrans-probe").start()
+
+    def _apply_tools(self, info: dict) -> None:
+        self._tools = info or {}
+        vc = info.get("videocaptioner")
+        ffmpeg = info.get("ffmpeg")
+        parts = []
+        if vc:
+            ver = info.get("videocaptioner_version") or ""
+            parts.append(f"videocaptioner 可用" + (f"（{ver}）" if ver else f"（{Path(str(vc)).name}）"))
+            self._install_btn.pack_forget()
+        else:
+            parts.append("未找到 videocaptioner")
+            if not self._install_btn.winfo_manager():
+                self._install_btn.pack(side=tk.RIGHT, padx=2)
+            self._log(self._vt.missing_videocaptioner_hint())
+        if ffmpeg:
+            parts.append("ffmpeg 可用")
+            self._ffmpeg_btn.pack_forget()
+        else:
+            parts.append("未找到 ffmpeg")
+            if not self._ffmpeg_btn.winfo_manager():
+                self._ffmpeg_btn.pack(side=tk.RIGHT, padx=2)
+            self._log(self._vt.missing_ffmpeg_hint())
+        self.tool_var.set("；".join(parts))
+
+    def _install_videocaptioner(self) -> None:
+        if self._busy:
+            return
+        vt = self._vt
+        cmd = vt.build_install_videocaptioner_command()
+        if not messagebox.askyesno(
+            "安装 videocaptioner",
+            "将执行：\n"
+            + " ".join(cmd)
+            + "\n\n会安装到本工具使用的 Python 中，需要联网。装好后会自动重新检测。继续吗？",
+            parent=self,
+        ):
+            return
+        import video_dl
+
+        self._set_busy(True)
+        self._install_cancel.clear()
+        self.progress_text_var.set("正在安装 videocaptioner…")
+        self._log("> " + subprocess.list2cmdline(cmd))
+
+        def worker() -> None:
+            try:
+                rc = video_dl.stream_command(cmd, lambda line: self._emit(("log", line)), self._install_cancel)
+            except Exception as e:
+                self._emit(("log", f"安装失败：{e}"))
+                rc = -1
+            self._emit(("install_done", rc, "videocaptioner"))
+
+        threading.Thread(target=worker, daemon=True, name="vtrans-install").start()
+
+    def _install_ffmpeg(self) -> None:
+        if self._busy:
+            return
+        import video_dl
+
+        hint = video_dl.FFMPEG_INSTALL_HINT
+        if not messagebox.askyesno(
+            "安装 ffmpeg",
+            f"将执行：\n{hint}\n\n需要联网，装好后会自动重新检测。继续吗？",
+            parent=self,
+        ):
+            return
+        cmd = [
+            "winget",
+            "install",
+            "--accept-package-agreements",
+            "--accept-source-agreements",
+            "Gyan.FFmpeg",
+        ]
+        self._set_busy(True)
+        self._install_cancel.clear()
+        self.progress_text_var.set("正在安装 ffmpeg…")
+        self._log("> " + subprocess.list2cmdline(cmd))
+
+        def worker() -> None:
+            try:
+                rc = video_dl.stream_command(cmd, lambda line: self._emit(("log", line)), self._install_cancel)
+            except Exception as e:
+                self._emit(("log", f"winget 失败：{e}"))
+                rc = -1
+            self._emit(("install_done", rc, "ffmpeg"))
+
+        threading.Thread(target=worker, daemon=True, name="vtrans-ffmpeg").start()
+
+    def _start(self) -> None:
+        if self._busy:
+            return
+        vt = self._vt
+        if not self._files:
+            messagebox.showwarning("提示", "请先添加要翻译的视频文件。", parent=self)
+            return
+        vc = self._tools.get("videocaptioner")
+        ffmpeg = self._tools.get("ffmpeg")
+        if not vc:
+            if messagebox.askyesno("未找到 videocaptioner", "没有找到 videocaptioner，现在安装到本工具的 Python 吗？", parent=self):
+                self._install_videocaptioner()
+            return
+        if not ffmpeg:
+            messagebox.showwarning(
+                "未找到 ffmpeg",
+                "烧录字幕需要 ffmpeg。\n可点「安装 ffmpeg」或先执行 winget install Gyan.FFmpeg。",
+                parent=self,
+            )
+            return
+        target = set_video_translate_target_language_config(self.target_var.get())
+        keep_srt = set_video_translate_keep_srt_config(bool(self.keep_srt_var.get()))
+
+        self._runner = vt.TranslateRunner(
+            self._files,
+            vc=str(vc),
+            ffmpeg=str(ffmpeg),
+            target_language=target,
+            keep_srt=keep_srt,
+            on_event=self._emit,
+        )
+        self.progress_var.set(0.0)
+        self.progress_text_var.set(f"准备翻译 {len(self._files)} 个视频…")
+        self._set_busy(True)
+        self._log(f"开始翻译 {len(self._files)} 个视频 → 源文件同目录（{target}）")
+        runner = self._runner
+
+        def worker() -> None:
+            try:
+                runner.run()
+            except Exception as e:
+                self._emit(("log", f"翻译出错：{e}"))
+                self._emit(("finished", 0, len(self._files), runner.cancelled))
+
+        threading.Thread(target=worker, daemon=True, name="video-translate").start()
+        self.app._set_status(f"视频翻译中（{len(self._files)} 个文件）…")
+
+    def _cancel(self) -> None:
+        if not self._busy:
+            return
+        self.progress_text_var.set("正在取消…")
+        self._install_cancel.set()
+        runner = self._runner
+        if runner is not None:
+            threading.Thread(target=runner.cancel, daemon=True, name="vtrans-cancel").start()
+
+    def _handle_event(self, ev: tuple) -> None:
+        kind = ev[0]
+        if kind == "log":
+            self._log(str(ev[1]))
+        elif kind == "tools":
+            self._apply_tools(ev[1])
+        elif kind == "start":
+            _, idx, n, path = ev
+            self.progress_var.set(0.0)
+            self.progress_text_var.set(f"[{idx}/{n}] {Path(str(path)).name}")
+            self._log(f"—— [{idx}/{n}] {path}")
+        elif kind == "progress":
+            _, idx, n, info = ev
+            self.progress_var.set(float(info.get("percent") or 0.0))
+            text = info.get("text") or ""
+            self.progress_text_var.set(f"[{idx}/{n}] {text} {int(float(info.get('percent') or 0.0))}%")
+        elif kind == "item_done":
+            _, idx, n, path, rc, out_path = ev
+            if rc == 0:
+                self.progress_var.set(100.0)
+                self._log(f"✓ [{idx}/{n}] 完成 → {out_path}")
+            elif self._runner is not None and self._runner.cancelled:
+                self._log(f"✗ [{idx}/{n}] 已取消")
+            else:
+                self._log(f"✗ [{idx}/{n}] 失败（退出码 {rc}）")
+        elif kind == "finished":
+            _, ok, failed, cancelled = ev
+            self._runner = None
+            self._set_busy(False)
+            if cancelled:
+                msg = f"已取消。成功 {ok} 个，未完成 {failed} 个。"
+            else:
+                msg = f"翻译结束：成功 {ok} 个，失败 {failed} 个。"
+            self.progress_text_var.set(msg)
+            self._log(msg)
+            self.app._set_status(f"视频{msg}")
+        elif kind == "install_done":
+            _, rc, what = ev
+            self._set_busy(False)
+            label = "videocaptioner" if what == "videocaptioner" else "ffmpeg"
+            if rc == 0:
+                self.progress_text_var.set(f"{label}安装完成")
+                self._log(f"{label}安装完成，重新检测…")
+            else:
+                self.progress_text_var.set(f"{label}安装失败（{rc}）")
+                self._log(f"{label}安装失败（退出码 {rc}）")
+            self.tool_var.set("正在检测 videocaptioner / ffmpeg…")
+            self._probe_tools_async()
+
+    def _cancel_jobs(self) -> None:
+        self._install_cancel.set()
+        runner = self._runner
+        if runner is not None:
+            threading.Thread(target=runner.cancel, daemon=True, name="vtrans-cancel").start()
+
+
+VideoTranslateDialog = VideoTranslatePanel
+
+
 def _init_novel_tts_panel():
     """Bind the 「小说朗读」panel to this module's Tk helpers (no torch import)."""
     import novel_tts_panel as _ntp
@@ -3226,7 +3682,7 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
     def __init__(self) -> None:
         super().__init__()
-        self.title("PDF 工具箱 — 图片转 PDF · OCR 翻译 · 视频 / 图集下载 · 视频放大")
+        self.title("PDF 工具箱 — 图片转 PDF · OCR 翻译 · 视频 / 图集下载 · 视频放大 · 视频翻译")
         self._theme_key = get_ui_theme_config()
         self._font_size = UI_FONT_SIZES.get(get_ui_font_size_config(), 10)
         self._apply_palette(self._theme_key)
@@ -3584,7 +4040,7 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
         ttk.Label(top, text="PDF 工具箱", style="AppTitle.TLabel").pack(side=tk.LEFT)
         ttk.Label(
             top,
-            text="图片转 PDF · OCR 翻译 · 视频下载 · 图集下载 · 视频放大",
+            text="图片转 PDF · OCR 翻译 · 视频下载 · 图集下载 · 视频放大 · 视频翻译 · 小说朗读",
             style="AppSub.TLabel",
         ).pack(side=tk.LEFT, padx=(12, 0), pady=(4, 0))
         ttk.Button(top, text="⚙ 设定", style="Topbar.TButton", command=self.open_settings).pack(side=tk.RIGHT)
@@ -3845,7 +4301,7 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._cancel_btns.append(cancel)
 
     # ---------------------------------------------------------- tabs: plumbing
-    PANEL_CLASSES = {"video": "VideoDownloadPanel", "gallery": "GalleryDownloadPanel", "upscale": "VideoUpscalePanel", "tts": "NovelTtsPanel"}
+    PANEL_CLASSES = {"video": "VideoDownloadPanel", "gallery": "GalleryDownloadPanel", "upscale": "VideoUpscalePanel", "translate": "VideoTranslatePanel", "tts": "NovelTtsPanel"}
 
     def _current_tab_key(self) -> str:
         nb = self._notebook
@@ -3904,7 +4360,7 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
             return None
         panel.pack(fill=tk.BOTH, expand=True)
         self._panels[key] = panel
-        if key in ("upscale", "tts"):
+        if key in ("upscale", "translate", "tts"):
             self._register_extra_drop_targets(panel.drop_targets())
         return panel
 
@@ -4736,6 +5192,7 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
         """Send a drop to the right tab. Returns the tab key that handled it.
 
         「视频放大」tab → video files / folders go to the upscale list.
+        「视频翻译」tab → video files / folders go to the translate list.
         「小说朗读」tab → .txt files stay here and are imported.
         「图片转 PDF」/「OCR 翻译」→ image / PDF list (unchanged behaviour).
         Other tabs: drops made only of videos open「视频放大」, anything else
@@ -4756,6 +5213,14 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
             is_video = lambda p: False  # noqa: E731
         only_videos = bool(paths) and all(p.is_file() and is_video(p) for p in paths)
         only_txt = bool(paths) and all(p.is_file() and p.suffix.lower() == ".txt" for p in paths)
+        if key == "translate":
+            panel = self._ensure_panel("translate")
+            if panel is not None:
+                n = panel.add_dropped(paths)
+                self._set_status(
+                    f"拖放到「视频翻译」：加入 {n} 个视频。" if n else "拖放的内容里没有常见视频文件。"
+                )
+            return "translate"
         if key == "tts" and only_txt:
             panel = self._ensure_panel("tts")
             if panel is not None:
@@ -5695,6 +6160,10 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
     def open_video_upscale(self) -> None:
         """切换到「视频放大」标签页。"""
         self.select_tab("upscale")
+
+    def open_video_translate(self) -> None:
+        """切换到「视频翻译」标签页。"""
+        self.select_tab("translate")
 
     def create_shortcut(self) -> None:
         try:

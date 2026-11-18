@@ -7,7 +7,7 @@
 ## 功能
 
 - 多选添加图片；**添加 PDF…** 多选 PDF；列表展示（标注 `[图]` / `[PDF]`），可调顺序
-- **标签页界面**：顶部 6 个标签页 ——「图片转 PDF」（添加 / 列表或缩略图 / 排序 / 导出）、「OCR 翻译」、「视频下载」（含 Cookies 管理）、「图集下载」、「视频放大」、「小说朗读」；右上角「⚙ 设定」只放全局设置（默认导出文件夹、Cookies 文件夹、小说朗读的 TTS 根目录与输出目录、浅色/深色主题、字号、桌面快捷方式）。统一 clam 主题 + Microsoft YaHei UI 字体，主要操作按钮高亮，底部状态栏显示当前状态和后台任务。各标签页的任务在切换标签后继续运行（标签名后出现 ●），关闭窗口时若仍有任务会先确认。记住上次的标签页和窗口大小（`config.json` 的 `ui_last_tab` / `ui_geometry` / `ui_zoomed`）
+- **标签页界面**：顶部 7 个标签页 ——「图片转 PDF」（添加 / 列表或缩略图 / 排序 / 导出）、「OCR 翻译」、「视频下载」（含 Cookies 管理）、「图集下载」、「视频放大」、「视频翻译」、「小说朗读」；右上角「⚙ 设定」只放全局设置（默认导出文件夹、Cookies 文件夹、小说朗读的 TTS 根目录与输出目录、浅色/深色主题、字号、桌面快捷方式）。统一 clam 主题 + Microsoft YaHei UI 字体，主要操作按钮高亮，底部状态栏显示当前状态和后台任务。各标签页的任务在切换标签后继续运行（标签名后出现 ●），关闭窗口时若仍有任务会先确认。记住上次的标签页和窗口大小（`config.json` 的 `ui_last_tab` / `ui_geometry` / `ui_zoomed`）
 - **视图切换**：「列表」与「缩略图」；缩略图网格显示序号与文件名，支持多选后移除 / 移到第…位；缩略图懒加载并缓存
 - **添加文件夹…**：收集常见图片（jpg/jpeg/png/webp/bmp/tif/tiff；默认跳过 gif）以及 **`.pdf`**，按相对路径**自然排序**；勾选 **「包含子文件夹」**（默认开，写入 `config.json` 的 `include_subfolders`）则递归子目录，取消则仅顶层
 - **拖放添加（Windows）**：将图片、PDF 或文件夹拖到「文件列表」即可加入；文件夹是否递归子目录跟随「包含子文件夹」勾选
@@ -23,6 +23,7 @@
 - **下载视频（yt-dlp）**：「视频下载」标签页
 - **下载图集（gallery-dl）**：「图集下载」标签页：粘贴 E-Hentai / ExHentai 等图集链接；未登录多为预览 webp，可勾选边下边转 jpg；原图需导入对应网站 Cookies（与视频下载共用 `cookies/`）
 - **视频放大（Real-ESRGAN）**：「视频放大」标签页（可把视频或文件夹直接拖进来）：用官方 ncnn-vulkan 引擎把视频放大到 1080p / 2K / 4K（默认 2K）；长视频按段处理，可断点续跑，保留音轨
+- **视频翻译（videocaptioner + ffmpeg）**：「视频翻译」标签页（可把视频或文件夹直接拖进来）：剪映免费语音识别 + Google 翻译，把字幕硬烧进画面，输出 `原文件名_字幕版.<原扩展名>` 到源文件同目录（可选同时保留 .srt）；无需 API Key
 - **小说朗读（Qwen + CosyVoice2）**：「小说朗读」标签页：粘贴或导入 / 拖入 txt，用本地 Ollama（默认 `qwen2.5:14b`，独立配置 `novel_tts_ollama_model`，与 OCR 翻译的 `ollama_model` 互不影响）分析角色，按「」/『』规则和村民声线轮换做后处理，可改角色→声线后再用独立 CosyVoice2 环境合成 mp3（可选 wav），支持进度、取消和续跑
 - 底部状态栏提示进度与结果
 
@@ -218,6 +219,18 @@ gallery-dl -d "%USERPROFILE%\Downloads" [--cookies cookies\e-hentai.org.txt] "ht
 
 后台线程 + 子进程（Windows 无黑框）运行，界面不卡；进度经队列交给 Tk 主线程（`after()` 轮询）。逻辑在 `video_upscale.py`（无 Tk 依赖，有单元测试）。命令行也可：`python video_upscale.py -i clip.mp4 --target 2K`。
 
+## 视频翻译（videocaptioner + ffmpeg）
+
+切换到 **视频翻译** 标签页（可把视频文件或文件夹拖到这个标签页）：
+
+1. **添加文件…** 或 **添加文件夹…** 把要处理的视频加入队列（可多选，按顺序处理）
+2. **目标语言** 默认简体中文（`zh-Hans`），也可选繁体 / 英 / 日 / 韩等
+3. 可选勾选 **同时在视频旁边保留字幕文件（.srt）**（默认关；中间字幕始终写在系统临时目录，不污染原文件夹）
+4. 点 **开始翻译**：剪映免费语音识别 → Google 翻译 → ffmpeg 把字幕硬烧进画面。全程不需要 API Key
+5. 输出固定为源文件同目录的 `原文件名_字幕版.<原扩展名>`。**取消** 会结束当前进程并跳过剩余队列
+
+依赖：`videocaptioner`（若未安装，标签页会提示，可点「安装 videocaptioner」装进本工具使用的 Python）和系统已有的 ffmpeg（与「视频下载 / 视频放大」共用）。后台线程 + 子进程（Windows 无黑框）运行；逻辑在 `video_translate.py`（无 Tk 依赖，有单元测试）。
+
 ## 本地 MT（Ollama）
 
 推荐使用 [Ollama](https://ollama.com) 作为本地 EN→ZH 引擎（质量通常优于 Argos）：
@@ -302,6 +315,7 @@ img-stitch-pdf/
 ├── video_dl.py                  # 下载视频：yt-dlp 命令构建 / 进度解析 / 队列与取消
 ├── gallery_fetch.py             # 下载图集：gallery-dl 命令构建 / webp→jpg
 ├── video_upscale.py             # 视频放大：Real-ESRGAN 分段放大 / 续跑 / 命令构建
+├── video_translate.py           # 视频翻译：转录 / 翻译 / ffmpeg 硬烧录字幕
 ├── novel_tts.py                 # 小说朗读：分角、后处理、Ollama、续跑（无 torch）
 ├── novel_tts_worker.py          # CosyVoice2 子进程工人（在 TTS venv 中运行）
 ├── novel_tts_panel.py           # 「小说朗读」标签页

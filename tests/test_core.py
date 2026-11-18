@@ -247,7 +247,7 @@ def test_items_to_multipage_pdf_images_only_delegates(tmp_path: Path):
 def test_suggested_default_output_dir_ends_with_chinese_folder():
     suggested = main.suggested_default_output_dir()
     assert suggested.name == "PDF导出"
-    assert suggested.parent.name in ("Documents", "文档", "My Documents") or (
+    assert suggested.parent.name in ("Documents", "文档", "ドキュメント", "My Documents") or (
         "Documents" in suggested.parent.as_posix()
         or "文档" in suggested.parent.as_posix()
     )
