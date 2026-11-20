@@ -7,7 +7,7 @@
 ## 功能
 
 - 多选添加图片；**添加 PDF…** 多选 PDF；列表展示（标注 `[图]` / `[PDF]`），可调顺序
-- **标签页界面**：顶部 7 个标签页 ——「图片转 PDF」（添加 / 列表或缩略图 / 排序 / 导出）、「OCR 翻译」、「视频下载」（含 Cookies 管理）、「图集下载」、「视频放大」、「视频翻译」、「小说朗读」；右上角「⚙ 设定」只放全局设置（默认导出文件夹、Cookies 文件夹、小说朗读的 TTS 根目录与输出目录、浅色/深色主题、字号、桌面快捷方式）。统一 clam 主题 + Microsoft YaHei UI 字体，主要操作按钮高亮，底部状态栏显示当前状态和后台任务。各标签页的任务在切换标签后继续运行（标签名后出现 ●），关闭窗口时若仍有任务会先确认。记住上次的标签页和窗口大小（`config.json` 的 `ui_last_tab` / `ui_geometry` / `ui_zoomed`）
+- **标签页界面**：顶部 7 个标签页 ——「图片转 PDF」（添加 / 列表或缩略图 / 排序 / 导出）、「OCR 翻译」、「视频下载」（含 Cookies 管理与 TS 转 MP4）、「图集下载」、「视频放大」、「视频翻译」、「小说朗读」；右上角「⚙ 设定」只放全局设置（默认导出文件夹、Cookies 文件夹、小说朗读的 TTS 根目录与输出目录、浅色/深色主题、字号、桌面快捷方式）。统一 clam 主题 + Microsoft YaHei UI 字体，主要操作按钮高亮，底部状态栏显示当前状态和后台任务。各标签页的任务在切换标签后继续运行（标签名后出现 ●），关闭窗口时若仍有任务会先确认。记住上次的标签页和窗口大小（`config.json` 的 `ui_last_tab` / `ui_geometry` / `ui_zoomed`）
 - **视图切换**：「列表」与「缩略图」；缩略图网格显示序号与文件名，支持多选后移除 / 移到第…位；缩略图懒加载并缓存
 - **添加文件夹…**：收集常见图片（jpg/jpeg/png/webp/bmp/tif/tiff；默认跳过 gif）以及 **`.pdf`**，按相对路径**自然排序**；勾选 **「包含子文件夹」**（默认开，写入 `config.json` 的 `include_subfolders`）则递归子目录，取消则仅顶层
 - **拖放添加（Windows）**：将图片、PDF 或文件夹拖到「文件列表」即可加入；文件夹是否递归子目录跟随「包含子文件夹」勾选
@@ -20,7 +20,7 @@
 - 导出在**后台线程**进行，界面可继续操作；状态栏显示进度（如 `3/98`）；导出中禁用「生成 PDF」按钮
 - **本地翻译后导出**：勾选或点「本地翻译后导出」→ 对列表中的图片做 **EN→ZH**（PaddleOCR（默认）/ EasyOCR 回退 + Ollama / Argos）。每张图：OCR 阅读顺序后把**全部英文拼成一段**，**只翻译一次**，在原图**下方追加**那一条中文译文条带（自动换行、CJK 字体）；写入 `translated_zh/*_zh`（**不覆盖原图**），再导出多页 PDF（跳过 PDF / GIF）。界面提供 **Ollama 模型下拉框**（`ollama list`），选择写入 `config.json` 的 `ollama_model`。
 - **OCR 文本导出 / 本地翻译 / 译文导入**：点「导出英文OCR文本」对列表图片做 OCR，生成带机器稳定键 `===PAGE NNN===` 的 UTF-8 `.txt`（含 `path:` 行）；可点「本地翻译OCR文本」（Ollama 按页）或外部译成中文后点「导入译文并生成图/PDF」，按页序号映射回列表，在原图下方追加中文译文条写入 `translated_zh/`，可选再导出 PDF。Ollama 本地翻译路径保持不变。
-- **下载视频（yt-dlp）**：「视频下载」标签页
+- **下载视频（yt-dlp）**：「视频下载」标签页（也可把 `.ts` 拖进来转成 MP4）
 - **下载图集（gallery-dl）**：「图集下载」标签页：粘贴 E-Hentai / ExHentai 等图集链接；未登录多为预览 webp，可勾选边下边转 jpg；原图需导入对应网站 Cookies（与视频下载共用 `cookies/`）
 - **视频放大（Real-ESRGAN）**：「视频放大」标签页（可把视频或文件夹直接拖进来）：用官方 ncnn-vulkan 引擎把视频放大到 1080p / 2K / 4K（默认 2K）；长视频按段处理，可断点续跑，保留音轨
 - **视频翻译（videocaptioner + ffmpeg）**：「视频翻译」标签页（可把视频或文件夹直接拖进来）：剪映免费语音识别 + Google 翻译，把字幕硬烧进画面，输出 `原文件名_字幕版.<原扩展名>` 到源文件同目录（可选同时保留 .srt）；无需 API Key
@@ -174,6 +174,7 @@ python translate_local.py path\to\image.jpg
    - 年龄限制视频：账号未完成 YouTube 年龄验证时，yt-dlp 无法绕过，通常只能拿到少量格式（如 360p 的 18 号格式）或直接报 `Sorry, this content is age-restricted`
    - **年龄限制视频只有 360p 的修复**：yt-dlp 默认客户端对年龄限制视频只返回 18 号格式（360p），web_creator/web/mweb 的 https 格式又需要 GVS PO Token。本工具对 YouTube 自动加 `--extractor-args youtube:player_client=default,web_safari`（`YOUTUBE_EXTRACTOR_ARGS`）：web_safari 的 HLS（m3u8）格式在带登录 Cookies 时无需 PO Token，实测可下 1080p。日志里仍会出现 `age-restricted` / `web_creator ... PO Token` 警告，可忽略。前提：Cookies 已登录且账号能在浏览器里直接播放该视频。
 4. 点 **下载**：进度条与日志实时显示（解析 `yt-dlp --newline` 输出的百分比、速度、剩余时间）；**取消** 会结束 yt-dlp 及其子进程（如 ffmpeg）
+5. **TS 转 MP4**：同一标签页下方可添加 / 拖入 `.ts`（或含 `.ts` 的文件夹）。默认每个文件在源文件旁输出 `同名.mp4`（若已存在则用 `同名_1.mp4`）。可选「多个 TS 合并为一个 MP4」，按列表顺序用 ffmpeg concat 合成一个文件，放在第一个 TS 旁边。优先无损封装（`-c copy`，必要时加 `-bsf:a aac_adtstoasc`），失败则自动重编码为 H.264/AAC；进度和日志与下载共用，可用同一个 **取消**。逻辑在 `ts_convert.py`（无 Tk 依赖，有单元测试）
 
 实际执行的命令（每个链接一条，日志里会打印）：
 
@@ -313,6 +314,7 @@ img-stitch-pdf/
 ├── cookie_grabber.py            # 获取 Cookies：专用 Edge 配置 + CDP 导出 Netscape cookies
 ├── get_cookies.py               # 命令行：python get_cookies.py login|export youtube|x|<网址>
 ├── video_dl.py                  # 下载视频：yt-dlp 命令构建 / 进度解析 / 队列与取消
+├── ts_convert.py                # TS 转 MP4：无损封装 / 回退重编码 / 合并与取消
 ├── gallery_fetch.py             # 下载图集：gallery-dl 命令构建 / webp→jpg
 ├── video_upscale.py             # 视频放大：Real-ESRGAN 分段放大 / 续跑 / 命令构建
 ├── video_translate.py           # 视频翻译：转录 / 翻译 / ffmpeg 硬烧录字幕

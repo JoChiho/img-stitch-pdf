@@ -249,6 +249,21 @@ def test_app_builds_every_tab_and_routes_drops(cfg, monkeypatch):
         assert app._current_tab_key() == "translate"
         assert app._panels["translate"]._files == [vid]
 
+        # .ts dropped on 视频下载 stays on that tab (TS 转 MP4), not 视频放大
+        app.select_tab("video")
+        ts = cfg / "seg.ts"
+        ts.write_bytes(b"x")
+        assert app.route_dropped_paths([str(ts)]) == "video"
+        assert app._current_tab_key() == "video"
+        assert app._panels["video"]._ts_files == [ts]
+        ts_dir = cfg / "tsbag"
+        ts_dir.mkdir()
+        ts2 = ts_dir / "more.ts"
+        ts2.write_bytes(b"x")
+        assert app.route_dropped_paths([str(ts_dir)]) == "video"
+        assert app._current_tab_key() == "video"
+        assert app._panels["video"]._ts_files == [ts, ts2]
+
         # busy panel shows in the status bar + tab title
         up = app._panels["upscale"]
         up._busy = True

@@ -9,7 +9,7 @@
 可选：本地 EN→ZH 图片翻译（EasyOCR + Ollama / Argos），将中文绘制到
 原图目录下新建子文件夹 ``translated_zh/``（不与原图同级混放，便于清理），再走同一套多页 PDF 导出。
 
-界面为标签页：图片转 PDF · OCR 翻译 · 视频下载（yt-dlp，`video_dl.py`）· 图集下载（gallery-dl，`gallery_fetch.py`）· 视频放大（Real-ESRGAN，`video_upscale.py`）· 视频翻译（`video_translate.py`）· 小说朗读。
+界面为标签页：图片转 PDF · OCR 翻译 · 视频下载（yt-dlp，`video_dl.py`，含 TS 转 MP4）· 图集下载（gallery-dl，`gallery_fetch.py`）· 视频放大（Real-ESRGAN，`video_upscale.py`）· 视频翻译（`video_translate.py`）· 小说朗读。
 """
 
 from __future__ import annotations
@@ -1653,6 +1653,9 @@ class VideoDownloadPanel(ToolPanel):
         self._ffmpeg_warned = False
         self._asked_install = False
         self._last_file: Optional[str] = None
+        self._ts_files: List[Path] = []
+        self._job_kind = ""
+        self.merge_ts_var = tk.BooleanVar(value=False)
 
         self.out_dir_var = tk.StringVar(value=str(get_video_download_dir_config()))
         self.no_playlist_var = tk.BooleanVar(value=get_video_no_playlist_config())
@@ -1760,6 +1763,34 @@ class VideoDownloadPanel(ToolPanel):
         self._cookies = CookiesStoreFrame(ck_fr, app, log=self._log, hint=self._cookies_hint, height=3)
         self._cookies.pack(fill=tk.X)
 
+        ts_outer, ts_fr = app._make_section(root, "TS 转 MP4（可把 .ts 或文件夹拖到本标签页）")
+        ts_outer.pack(fill=tk.X, **pad)
+        ts_row = ttk.Frame(ts_fr, style="Card.TFrame")
+        ts_row.pack(fill=tk.X)
+        self.ts_list = tk.Listbox(ts_row, height=3, selectmode=tk.EXTENDED, exportselection=False)
+        app.style_listbox(self.ts_list)
+        ts_scroll = ttk.Scrollbar(ts_row, orient=tk.VERTICAL, command=self.ts_list.yview)
+        self.ts_list.configure(yscrollcommand=ts_scroll.set)
+        self.ts_list.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        ts_scroll.pack(side=tk.LEFT, fill=tk.Y)
+        ts_btns = ttk.Frame(ts_row, style="Card.TFrame")
+        ts_btns.pack(side=tk.LEFT, fill=tk.Y, padx=(8, 0))
+        self._ts_add_btn = ttk.Button(ts_btns, text="添加 TS…", command=self._add_ts_files)
+        self._ts_add_btn.pack(fill=tk.X, pady=(0, 4))
+        self._ts_clear_btn = ttk.Button(ts_btns, text="清空", command=self._clear_ts_files)
+        self._ts_clear_btn.pack(fill=tk.X)
+        ts_opt = ttk.Frame(ts_fr, style="Card.TFrame")
+        ts_opt.pack(fill=tk.X, pady=(6, 0))
+        ttk.Checkbutton(
+            ts_opt,
+            text="多个 TS 合并为一个 MP4",
+            variable=self.merge_ts_var,
+        ).pack(side=tk.LEFT)
+        self._ts_convert_btn = ttk.Button(
+            ts_opt, text="开始转换", command=self._start_ts_convert, style="Primary.TButton"
+        )
+        self._ts_convert_btn.pack(side=tk.RIGHT)
+
         run_outer, run_fr = app._make_section(root, "下载", export=True)
         run_outer.pack(fill=tk.BOTH, expand=True, **pad)
         brow = ttk.Frame(run_fr, style="Card.TFrame")
@@ -1776,6 +1807,101 @@ class VideoDownloadPanel(ToolPanel):
         self._make_log(run_fr)
 
     # ------------------------------------------------------------ helpers
+    def drop_targets(self) -> list:
+        """Widgets that should accept dropped .ts files / folders."""
+        return [w for w in (self, getattr(self, "ts_list", None)) if w is not None]
+
+    def add_dropped(self, paths: Sequence[Path]) -> int:
+        """Add dropped .ts files / top-level .ts in folders. Returns how many were found."""
+        import ts_convert as tc
+
+        found = tc.collect_ts_files(paths)
+        if found:
+            self._add_ts_paths(found)
+        return len(found)
+
+    def _refresh_ts_list(self) -> None:
+        self.ts_list.delete(0, tk.END)
+        for p in self._ts_files:
+            self.ts_list.insert(tk.END, str(p))
+
+    def _add_ts_paths(self, paths: Sequence[Path]) -> None:
+        import ts_convert as tc
+
+        existing = {str(p).lower() for p in self._ts_files}
+        added = 0
+        for p in paths:
+            if not p.is_file() or not tc.is_ts_file(p):
+                continue
+            key = str(p).lower()
+            if key in existing:
+                continue
+            self._ts_files.append(p)
+            existing.add(key)
+            added += 1
+        self._refresh_ts_list()
+        if added:
+            self._log(f"已添加 {added} 个 TS 文件")
+
+    def _add_ts_files(self) -> None:
+        if self._busy:
+            return
+        chosen = filedialog.askopenfilenames(
+            title="选择要转换为 MP4 的 TS 文件",
+            filetypes=[("MPEG-TS", "*.ts"), ("所有文件", "*.*")],
+            parent=self,
+        )
+        if chosen:
+            self._add_ts_paths([Path(p) for p in chosen])
+
+    def _clear_ts_files(self) -> None:
+        if self._busy:
+            return
+        self._ts_files.clear()
+        self._refresh_ts_list()
+
+    def _start_ts_convert(self) -> None:
+        if self._busy:
+            return
+        import ts_convert as tc
+
+        if not self._ts_files:
+            messagebox.showwarning("提示", "请先添加要转换的 .ts 文件。", parent=self)
+            return
+        ffmpeg = self._ffmpeg or tc.find_ffmpeg()
+        if not ffmpeg:
+            messagebox.showerror("未找到 ffmpeg", tc.missing_ffmpeg_hint(), parent=self)
+            return
+        self._ffmpeg = ffmpeg
+        merge = bool(self.merge_ts_var.get()) and len(self._ts_files) >= 2
+        self._job_kind = "convert"
+        self._runner = tc.ConvertRunner(
+            list(self._ts_files),
+            ffmpeg,
+            merge=merge,
+            on_event=self._emit,
+        )
+        n = 1 if merge else len(self._ts_files)
+        self.progress_var.set(0.0)
+        if merge:
+            self.progress_text_var.set(f"准备合并 {len(self._ts_files)} 个 TS…")
+            self._log(f"开始合并 {len(self._ts_files)} 个 TS → MP4（输出在第一个文件旁）")
+        else:
+            self.progress_text_var.set(f"准备转换 {n} 个 TS…")
+            self._log(f"开始转换 {n} 个 TS → MP4（输出在源文件旁）")
+        self._set_busy(True)
+        runner = self._runner
+
+        def worker() -> None:
+            try:
+                runner.run()
+            except Exception as e:
+                self._emit(("log", f"转换出错：{e}"))
+                self._emit(("finished", 0, n, runner.cancelled))
+
+        threading.Thread(target=worker, daemon=True, name="ts-convert").start()
+        self.app._set_status("TS 转 MP4 进行中…")
+
     def _set_busy(self, busy: bool) -> None:
         self._busy = busy
         self._download_btn.configure(state=tk.DISABLED if busy else tk.NORMAL)
@@ -1783,6 +1909,10 @@ class VideoDownloadPanel(ToolPanel):
         st = tk.DISABLED if busy else tk.NORMAL
         self._update_btn.configure(state=st)
         self._install_btn.configure(state=st)
+        if getattr(self, "_ts_convert_btn", None) is not None:
+            self._ts_convert_btn.configure(state=st)
+            self._ts_add_btn.configure(state=st)
+            self._ts_clear_btn.configure(state=st)
 
     def _prefill_from_clipboard(self) -> None:
         clip = self._read_clipboard()
@@ -2020,6 +2150,7 @@ class VideoDownloadPanel(ToolPanel):
             on_event=self._emit,
         )
         self._last_file = None
+        self._job_kind = "download"
         self.progress_var.set(0.0)
         self.progress_text_var.set(f"准备下载 {len(urls)} 个链接…")
         self._set_busy(True)
@@ -2063,29 +2194,38 @@ class VideoDownloadPanel(ToolPanel):
         elif kind == "progress":
             _, idx, n, info = ev
             self.progress_var.set(float(info["percent"]))
-            self.progress_text_var.set(f"[{idx}/{n}] {self._vd.format_progress(info)}")
+            if info.get("text") and self._job_kind == "convert":
+                self.progress_text_var.set(f"[{idx}/{n}] {info['text']}")
+            else:
+                self.progress_text_var.set(f"[{idx}/{n}] {self._vd.format_progress(info)}")
         elif kind == "file":
             self._last_file = str(ev[3])
         elif kind == "item_done":
-            _, idx, n, url, rc = ev
+            _, idx, n, url, rc = ev[:5]
+            out = ev[5] if len(ev) > 5 else None
             if rc == 0:
                 self.progress_var.set(100.0)
-                self._log(f"✓ [{idx}/{n}] 完成")
-            elif self._runner is not None and self._runner.cancelled:
+                extra = f" → {out}" if out else ""
+                self._log(f"✓ [{idx}/{n}] 完成{extra}")
+            elif self._runner is not None and getattr(self._runner, "cancelled", False):
                 self._log(f"✗ [{idx}/{n}] 已取消")
             else:
                 self._log(f"✗ [{idx}/{n}] 失败（退出码 {rc}）")
         elif kind == "finished":
             _, ok, failed, cancelled = ev
+            job = self._job_kind or "download"
+            self._job_kind = ""
             self._runner = None
             self._set_busy(False)
+            verb = "转换" if job == "convert" else "下载"
             if cancelled:
                 msg = f"已取消。成功 {ok} 个，未完成 {failed} 个。"
             else:
-                msg = f"下载结束：成功 {ok} 个，失败 {failed} 个。"
+                msg = f"{verb}结束：成功 {ok} 个，失败 {failed} 个。"
             self.progress_text_var.set(msg)
             self._log(msg)
-            self.app._set_status(f"视频{msg}")
+            prefix = "TS 转 MP4 " if job == "convert" else "视频"
+            self.app._set_status(f"{prefix}{msg}")
         elif kind == "pip_done":
             _, rc, upgrade = ev
             self._set_busy(False)
@@ -4360,7 +4500,7 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
             return None
         panel.pack(fill=tk.BOTH, expand=True)
         self._panels[key] = panel
-        if key in ("upscale", "translate", "tts"):
+        if key in ("video", "upscale", "translate", "tts"):
             self._register_extra_drop_targets(panel.drop_targets())
         return panel
 
@@ -5193,6 +5333,8 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
         「视频放大」tab → video files / folders go to the upscale list.
         「视频翻译」tab → video files / folders go to the translate list.
+        「视频下载」tab → .ts files / folders of .ts go to the TS converter;
+        other video files still open「视频放大」(unchanged).
         「小说朗读」tab → .txt files stay here and are imported.
         「图片转 PDF」/「OCR 翻译」→ image / PDF list (unchanged behaviour).
         Other tabs: drops made only of videos open「视频放大」, anything else
@@ -5229,6 +5371,28 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
                     f"拖放到「小说朗读」：导入 {n} 个 txt。" if n else "拖放的内容里没有 .txt 文件。"
                 )
             return "tts"
+        if key == "video":
+            try:
+                import ts_convert as _tc
+
+                ts_found = _tc.collect_ts_files(paths)
+            except Exception:
+                ts_found = []
+            non_ts_videos = [
+                p
+                for p in paths
+                if p.is_file() and is_video(p) and p.suffix.lower() != ".ts"
+            ]
+            if ts_found and not non_ts_videos:
+                panel = self._ensure_panel("video")
+                if panel is not None:
+                    n = panel.add_dropped(paths)
+                    self._set_status(
+                        f"拖放到「视频下载」：加入 {n} 个 TS，可用于转 MP4。"
+                        if n
+                        else "拖放的内容里没有 .ts 文件。"
+                    )
+                return "video"
         if key == "upscale" or (key in ("video", "gallery") and only_videos):
             if key != "upscale":
                 self.select_tab("upscale")
