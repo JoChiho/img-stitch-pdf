@@ -174,7 +174,7 @@ python translate_local.py path\to\image.jpg
    - 年龄限制视频：账号未完成 YouTube 年龄验证时，yt-dlp 无法绕过，通常只能拿到少量格式（如 360p 的 18 号格式）或直接报 `Sorry, this content is age-restricted`
    - **年龄限制视频只有 360p 的修复**：yt-dlp 默认客户端对年龄限制视频只返回 18 号格式（360p），web_creator/web/mweb 的 https 格式又需要 GVS PO Token。本工具对 YouTube 自动加 `--extractor-args youtube:player_client=default,web_safari`（`YOUTUBE_EXTRACTOR_ARGS`）：web_safari 的 HLS（m3u8）格式在带登录 Cookies 时无需 PO Token，实测可下 1080p。日志里仍会出现 `age-restricted` / `web_creator ... PO Token` 警告，可忽略。前提：Cookies 已登录且账号能在浏览器里直接播放该视频。
 4. 点 **下载**：进度条与日志实时显示（解析 `yt-dlp --newline` 输出的百分比、速度、剩余时间）；**取消** 会结束 yt-dlp 及其子进程（如 ffmpeg）
-5. **TS 转 MP4**：同一标签页下方可添加 / 拖入 `.ts`（或含 `.ts` 的文件夹）。默认每个文件在源文件旁输出 `同名.mp4`（若已存在则用 `同名_1.mp4`）。可选「多个 TS 合并为一个 MP4」，按列表顺序用 ffmpeg concat 合成一个文件，放在第一个 TS 旁边。优先无损封装（`-c copy`，必要时加 `-bsf:a aac_adtstoasc`），失败则自动重编码为 H.264/AAC；进度和日志与下载共用，可用同一个 **取消**。逻辑在 `ts_convert.py`（无 Tk 依赖，有单元测试）
+5. **TS 转 MP4**：同一标签页下方可添加 / 拖入 `.ts`（或含 `.ts` 的文件夹）。默认每个文件在源文件旁输出 `同名.mp4`（若已存在则用 `同名_1.mp4`）。可选「多个 TS 合并为一个 MP4」，按列表顺序用 ffmpeg concat 合成一个文件，放在第一个 TS 旁边。可选「转换成功后自动删除源文件」（默认关，写入 `config.json` 的 `video_ts_delete_source`）：仅在对应 MP4 已成功写出且大小大于 0 后删除源 `.ts`；失败、取消或输出无效时不删，删除失败只记日志不影响转换结果。优先无损封装（`-c copy`，必要时加 `-bsf:a aac_adtstoasc`），失败则自动重编码为 H.264/AAC；进度和日志与下载共用，可用同一个 **取消**。逻辑在 `ts_convert.py`（无 Tk 依赖，有单元测试）
 
 实际执行的命令（每个链接一条，日志里会打印）：
 
@@ -291,7 +291,8 @@ gallery-dl -d "%USERPROFILE%\Downloads" [--cookies cookies\e-hentai.org.txt] "ht
   "ocr_downscale_max_long_side": 1600,
   "video_download_dir": "C:\Users\你\Downloads",
   "video_no_playlist": true,
-  "video_cookies_browser": "无"
+  "video_cookies_browser": "无",
+  "video_ts_delete_source": false
 }
 ```
 
@@ -300,7 +301,7 @@ gallery-dl -d "%USERPROFILE%\Downloads" [--cookies cookies\e-hentai.org.txt] "ht
 `include_subfolders`（布尔，默认 `true`）控制「添加文件夹…」是否递归子目录，与界面勾选「包含子文件夹」同步。
 `ocr_downscale`（布尔，默认 `false`）与 `ocr_downscale_max_long_side`（整数，默认 `1600`）：GUI「OCR降采样」勾选写入；开启后 OCR 文本导出与本地翻译在调用 Paddle/EasyOCR 前将图片最长边缩小到该值（检测框坐标会映射回原图尺寸）。
 `tts_root` / `tts_output_dir` / `tts_export_wav` / `tts_preset_refs`：「小说朗读」的 CosyVoice 根目录（默认 `D:\\workspace\\king\\tts`）、输出目录（默认 `D:\\workspace\\king\\tts\\output`）、是否同时导出 wav、可选的声线参考音频路径。
-`video_download_dir` / `video_no_playlist` / `video_cookies_browser`：「视频下载」标签页的保存目录（默认 `%USERPROFILE%\Downloads`）、是否 `--no-playlist`（默认 `true`）、`--cookies-from-browser` 浏览器（`无` / `chrome` / `edge` / `firefox`）。
+`video_download_dir` / `video_no_playlist` / `video_cookies_browser` / `video_ts_delete_source`：「视频下载」标签页的保存目录（默认 `%USERPROFILE%\Downloads`）、是否 `--no-playlist`（默认 `true`）、`--cookies-from-browser` 浏览器（`无` / `chrome` / `edge` / `firefox`）、TS 转 MP4 成功后是否删除源 `.ts`（默认 `false`）。
 Cookies 文件不写入配置：按网站保存在 `<程序目录>\cookies\<网站>.txt`（`video_cookies_browser` 仅在链接网站没有已存文件时使用）。
 
 首次启动若尚未配置导出目录，会自动创建 `文档/PDF导出`（或 `~/Documents/PDF导出`）并写入该文件。

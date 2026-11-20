@@ -323,6 +323,61 @@ def _kill_process_tree(proc: Optional[subprocess.Popen]) -> None:
             pass
 
 
+def output_is_valid(path) -> bool:
+    """True when *path* is an existing non-empty file."""
+    try:
+        p = Path(path)
+        return p.is_file() and p.stat().st_size > 0
+    except (OSError, TypeError, ValueError):
+        return False
+
+
+def delete_source_after_success(
+    sources: Sequence,
+    dest,
+    *,
+    on_log=None,
+) -> List[Path]:
+    """Delete source ``.ts`` files only after *dest* is a non-empty output.
+
+    Never raises: a locked or missing source is logged and skipped.
+    Returns the paths that were actually removed.
+    """
+    log = on_log if on_log is not None else (lambda _m: None)
+    dest_p = Path(dest)
+    if not output_is_valid(dest_p):
+        return []
+    try:
+        dest_key = str(dest_p.resolve()).lower()
+    except OSError:
+        dest_key = str(dest_p).lower()
+    deleted: List[Path] = []
+    for raw in sources:
+        src = Path(raw)
+        if not is_ts_file(src):
+            continue
+        try:
+            src_key = str(src.resolve()).lower()
+        except OSError:
+            src_key = str(src).lower()
+        if src_key == dest_key:
+            log(f"跳过删除源文件（与输出是同一路径）：{src}")
+            continue
+        if not src.exists():
+            continue
+        try:
+            src.unlink()
+        except OSError as exc:
+            log(f"删除源文件失败（转换已成功）：{src}（{exc}）")
+            continue
+        if src.exists():
+            log(f"删除源文件失败（转换已成功）：{src}（文件仍存在）")
+            continue
+        log(f"已删除源文件：{src}")
+        deleted.append(src)
+    return deleted
+
+
 def remove_quietly(path) -> None:
     if path is None:
         return
@@ -357,6 +412,7 @@ class ConvertRunner:
     - ``("start", idx, n, path)``
     - ``("progress", idx, n, info_dict)``  info has ``percent`` and ``text``
     - ``("item_done", idx, n, path, returncode, out_path_or_None)``
+    - ``("source_deleted", path)``  only when delete_source removed a ``.ts``
     - ``("finished", ok, failed, cancelled)``
     """
 
@@ -366,6 +422,7 @@ class ConvertRunner:
         ffmpeg: str,
         *,
         merge: bool = False,
+        delete_source: bool = False,
         on_event: Callable[[tuple], None],
         crf: int = DEFAULT_CRF,
         preset: str = DEFAULT_PRESET,
@@ -373,6 +430,7 @@ class ConvertRunner:
         self.files = [Path(p) for p in files]
         self.ffmpeg = str(ffmpeg)
         self.merge = bool(merge) and len(self.files) >= 2
+        self.delete_source = bool(delete_source)
         self.on_event = on_event
         self.crf = int(crf)
         self.preset = str(preset)
@@ -416,6 +474,7 @@ class ConvertRunner:
             out, rc = self._convert_one(src, dest, i, n)
             if rc == 0 and out is not None:
                 ok += 1
+                self._delete_sources([src], out)
             else:
                 failed += 1
                 if dest in reserved:
@@ -447,8 +506,21 @@ class ConvertRunner:
             return 0, 1
         dest = build_merge_output_path(srcs)
         out, rc = self._convert_merge(srcs, dest, 1, n)
+        if rc == 0 and out is not None:
+            self._delete_sources(srcs, out)
         self.on_event(("item_done", 1, n, first, rc, out))
         return (1, 0) if rc == 0 and out is not None else (0, 1)
+
+    def _delete_sources(self, sources: Sequence[Path], dest: Path) -> None:
+        if not self.delete_source:
+            return
+        deleted = delete_source_after_success(
+            sources,
+            dest,
+            on_log=lambda m: self.on_event(("log", m)),
+        )
+        for p in deleted:
+            self.on_event(("source_deleted", p))
 
     def _convert_one(self, src: Path, dest: Path, idx: int, n: int) -> Tuple[Optional[Path], int]:
         self.on_event(("start", idx, n, src))

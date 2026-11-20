@@ -366,3 +366,157 @@ def test_runner_merge_missing_source(tmp_path: Path, monkeypatch):
     assert events[-1][1:] == (0, 1, False)
     assert any("文件不存在" in str(e[1]) for e in events if e[0] == "log")
     assert _FakePopen.popens == []
+
+
+
+def test_delete_source_after_success_safety(tmp_path: Path):
+    src = tmp_path / "a.ts"
+    src.write_bytes(b"ts")
+    dest = tmp_path / "a.mp4"
+    assert tc.delete_source_after_success([src], dest) == []
+    assert src.exists()
+    dest.write_bytes(b"")
+    assert tc.delete_source_after_success([src], dest) == []
+    assert src.exists()
+    dest.write_bytes(b"mp4data")
+    logs: list[str] = []
+    got = tc.delete_source_after_success([src], dest, on_log=logs.append)
+    assert got == [src]
+    assert not src.exists()
+    assert dest.exists()
+    assert any("已删除源文件" in m for m in logs)
+
+    other = tmp_path / "note.mp4"
+    other.write_bytes(b"x")
+    assert tc.delete_source_after_success([other], dest) == []
+    assert other.exists()
+
+
+def test_delete_source_after_success_unlink_error(tmp_path: Path, monkeypatch):
+    src = tmp_path / "a.ts"
+    dest = tmp_path / "a.mp4"
+    src.write_bytes(b"ts")
+    dest.write_bytes(b"mp4data")
+    logs: list[str] = []
+
+    def boom(self, *a, **k):
+        raise OSError("locked")
+
+    monkeypatch.setattr(Path, "unlink", boom)
+    got = tc.delete_source_after_success([src], dest, on_log=logs.append)
+    assert got == []
+    assert src.exists()
+    assert any("删除源文件失败" in m and "locked" in m for m in logs)
+
+
+def test_runner_delete_source_true_removes_ts_on_success(tmp_path: Path, monkeypatch):
+    events = _collect(monkeypatch, "remux_ok")
+    src = tmp_path / "demo.ts"
+    src.write_bytes(b"x")
+    r = _runner(tmp_path, events, src=src, delete_source=True)
+    ok, failed, cancelled = r.run()
+    assert (ok, failed, cancelled) == (1, 0, False)
+    out = tmp_path / "demo.mp4"
+    assert out.is_file()
+    assert not src.exists()
+    assert ("source_deleted", src) in events
+    assert any("已删除源文件" in str(e[1]) for e in events if e[0] == "log")
+
+
+def test_runner_delete_source_false_keeps_ts(tmp_path: Path, monkeypatch):
+    events = _collect(monkeypatch, "remux_ok")
+    src = tmp_path / "demo.ts"
+    src.write_bytes(b"x")
+    r = _runner(tmp_path, events, src=src)
+    assert r.delete_source is False
+    r.run()
+    assert src.exists()
+    assert (tmp_path / "demo.mp4").is_file()
+    assert not any(e[0] == "source_deleted" for e in events)
+
+
+def test_runner_delete_source_keeps_ts_on_failure(tmp_path: Path, monkeypatch):
+    events = _collect(monkeypatch, "all_fail")
+    src = tmp_path / "demo.ts"
+    src.write_bytes(b"x")
+    r = _runner(tmp_path, events, src=src, delete_source=True)
+    ok, failed, cancelled = r.run()
+    assert (ok, failed, cancelled) == (0, 1, False)
+    assert src.exists()
+    assert not (tmp_path / "demo.mp4").exists()
+    assert not any(e[0] == "source_deleted" for e in events)
+
+
+def test_runner_delete_source_keeps_ts_on_cancel(tmp_path: Path, monkeypatch):
+    events = _collect(monkeypatch, "remux_ok")
+    a = tmp_path / "a.ts"
+    b = tmp_path / "b.ts"
+    a.write_bytes(b"x")
+    b.write_bytes(b"x")
+    r = _runner(tmp_path, events, files=[a, b], delete_source=True)
+    orig = r._run_cmd
+
+    def run_cmd(cmd, idx, n, label):
+        r.cancel()
+        return orig(cmd, idx, n, label)
+
+    r._run_cmd = run_cmd  # type: ignore[method-assign]
+    ok, failed, cancelled = r.run()
+    assert cancelled is True
+    assert ok == 0 and failed == 2
+    assert a.exists() and b.exists()
+    assert not (tmp_path / "a.mp4").exists()
+    assert not (tmp_path / "b.mp4").exists()
+    assert not any(e[0] == "source_deleted" for e in events)
+
+
+def test_runner_merge_delete_source_removes_all_on_success(tmp_path: Path, monkeypatch):
+    events = _collect(monkeypatch, "remux_ok")
+    a = tmp_path / "a.ts"
+    b = tmp_path / "b.ts"
+    a.write_bytes(b"x")
+    b.write_bytes(b"x")
+    r = _runner(tmp_path, events, files=[a, b], merge=True, delete_source=True)
+    ok, failed, cancelled = r.run()
+    assert (ok, failed, cancelled) == (1, 0, False)
+    out = tmp_path / "a.mp4"
+    assert out.is_file()
+    assert not a.exists() and not b.exists()
+    deleted = [e[1] for e in events if e[0] == "source_deleted"]
+    assert deleted == [a, b]
+
+
+def test_runner_merge_delete_source_keeps_on_failure(tmp_path: Path, monkeypatch):
+    events = _collect(monkeypatch, "all_fail")
+    a = tmp_path / "a.ts"
+    b = tmp_path / "b.ts"
+    a.write_bytes(b"x")
+    b.write_bytes(b"x")
+    r = _runner(tmp_path, events, files=[a, b], merge=True, delete_source=True)
+    ok, failed, cancelled = r.run()
+    assert (ok, failed, cancelled) == (0, 1, False)
+    assert a.exists() and b.exists()
+    assert not (tmp_path / "a.mp4").exists()
+    assert not any(e[0] == "source_deleted" for e in events)
+
+
+def test_runner_delete_source_unlink_error_still_succeeds(tmp_path: Path, monkeypatch):
+    events = _collect(monkeypatch, "remux_ok")
+    src = tmp_path / "demo.ts"
+    src.write_bytes(b"x")
+    r = _runner(tmp_path, events, src=src, delete_source=True)
+
+    orig = Path.unlink
+
+    def boom(self, *a, **k):
+        if self.suffix.lower() == ".ts":
+            raise OSError("locked")
+        return orig(self, *a, **k)
+
+    monkeypatch.setattr(Path, "unlink", boom)
+    ok, failed, cancelled = r.run()
+    assert (ok, failed, cancelled) == (1, 0, False)
+    assert (tmp_path / "demo.mp4").is_file()
+    assert src.exists()
+    assert not any(e[0] == "source_deleted" for e in events)
+    assert any("删除源文件失败" in str(e[1]) for e in events if e[0] == "log")

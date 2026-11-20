@@ -305,18 +305,22 @@ def test_video_config_roundtrip(tmp_path, monkeypatch):
     monkeypatch.setattr(video_dl, "default_download_dir", lambda: tmp_path / "Downloads")
     assert main.get_video_download_dir_config() == tmp_path / "Downloads"
     assert main.get_video_no_playlist_config() is True
+    assert main.get_video_ts_delete_source_config() is False
     assert main.get_video_cookies_browser_config() == "无"
 
     out = main.set_video_download_dir_config(tmp_path / "vids")
     assert main.get_video_download_dir_config() == out
     assert main.set_video_no_playlist_config(False) is False
     assert main.get_video_no_playlist_config() is False
+    assert main.set_video_ts_delete_source_config(True) is True
+    assert main.get_video_ts_delete_source_config() is True
     assert main.set_video_cookies_browser_config("Chrome") == "chrome"
     assert main.get_video_cookies_browser_config() == "chrome"
     assert main.set_video_cookies_browser_config("无") == "无"
     data = main.load_config()
     assert data["video_download_dir"] == str(out)
     assert data["video_no_playlist"] is False
+    assert data["video_ts_delete_source"] is True
 
 
 # ------------------------------------------------------------------ cookies.txt

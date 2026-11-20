@@ -1091,6 +1091,24 @@ def set_video_no_playlist_config(value: bool) -> bool:
     return flag
 
 
+def get_video_ts_delete_source_config() -> bool:
+    """Return persisted ``video_ts_delete_source`` (default False)."""
+    raw = load_config().get("video_ts_delete_source")
+    if raw is None:
+        return False
+    if isinstance(raw, str):
+        return raw.strip().lower() in ("1", "true", "yes", "on")
+    return bool(raw)
+
+
+def set_video_ts_delete_source_config(value: bool) -> bool:
+    flag = bool(value)
+    data = load_config()
+    data["video_ts_delete_source"] = flag
+    save_config(data)
+    return flag
+
+
 # ---------------------------------------------------------------- UI preferences (tabs / window / theme)
 
 UI_TAB_KEYS: Tuple[str, ...] = ("pdf", "ocr", "video", "gallery", "upscale", "translate", "tts")
@@ -1656,6 +1674,7 @@ class VideoDownloadPanel(ToolPanel):
         self._ts_files: List[Path] = []
         self._job_kind = ""
         self.merge_ts_var = tk.BooleanVar(value=False)
+        self.delete_ts_var = tk.BooleanVar(value=get_video_ts_delete_source_config())
 
         self.out_dir_var = tk.StringVar(value=str(get_video_download_dir_config()))
         self.no_playlist_var = tk.BooleanVar(value=get_video_no_playlist_config())
@@ -1786,6 +1805,12 @@ class VideoDownloadPanel(ToolPanel):
             text="多个 TS 合并为一个 MP4",
             variable=self.merge_ts_var,
         ).pack(side=tk.LEFT)
+        ttk.Checkbutton(
+            ts_opt,
+            text="转换成功后自动删除源文件",
+            variable=self.delete_ts_var,
+            command=self._on_delete_ts_toggle,
+        ).pack(side=tk.LEFT, padx=(16, 0))
         self._ts_convert_btn = ttk.Button(
             ts_opt, text="开始转换", command=self._start_ts_convert, style="Primary.TButton"
         )
@@ -1860,6 +1885,28 @@ class VideoDownloadPanel(ToolPanel):
         self._ts_files.clear()
         self._refresh_ts_list()
 
+    def _on_delete_ts_toggle(self) -> None:
+        set_video_ts_delete_source_config(bool(self.delete_ts_var.get()))
+
+    def _remove_ts_path(self, path: Path) -> None:
+        key = str(path).lower()
+        try:
+            rkey = str(Path(path).resolve()).lower()
+        except OSError:
+            rkey = key
+        kept: List[Path] = []
+        for p in self._ts_files:
+            try:
+                pk = str(p.resolve()).lower()
+            except OSError:
+                pk = str(p).lower()
+            if str(p).lower() == key or pk == rkey:
+                continue
+            kept.append(p)
+        if len(kept) != len(self._ts_files):
+            self._ts_files = kept
+            self._refresh_ts_list()
+
     def _start_ts_convert(self) -> None:
         if self._busy:
             return
@@ -1874,11 +1921,13 @@ class VideoDownloadPanel(ToolPanel):
             return
         self._ffmpeg = ffmpeg
         merge = bool(self.merge_ts_var.get()) and len(self._ts_files) >= 2
+        delete_source = set_video_ts_delete_source_config(bool(self.delete_ts_var.get()))
         self._job_kind = "convert"
         self._runner = tc.ConvertRunner(
             list(self._ts_files),
             ffmpeg,
             merge=merge,
+            delete_source=delete_source,
             on_event=self._emit,
         )
         n = 1 if merge else len(self._ts_files)
@@ -2211,6 +2260,8 @@ class VideoDownloadPanel(ToolPanel):
                 self._log(f"✗ [{idx}/{n}] 已取消")
             else:
                 self._log(f"✗ [{idx}/{n}] 失败（退出码 {rc}）")
+        elif kind == "source_deleted":
+            self._remove_ts_path(Path(ev[1]))
         elif kind == "finished":
             _, ok, failed, cancelled = ev
             job = self._job_kind or "download"
@@ -2226,6 +2277,9 @@ class VideoDownloadPanel(ToolPanel):
             self._log(msg)
             prefix = "TS 转 MP4 " if job == "convert" else "视频"
             self.app._set_status(f"{prefix}{msg}")
+            if job == "convert":
+                self._ts_files = [p for p in self._ts_files if p.is_file()]
+                self._refresh_ts_list()
         elif kind == "pip_done":
             _, rc, upgrade = ev
             self._set_busy(False)
