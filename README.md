@@ -7,7 +7,7 @@
 ## 功能
 
 - 多选添加图片；**添加 PDF…** 多选 PDF；列表展示（标注 `[图]` / `[PDF]`），可调顺序
-- **标签页界面**：顶部 7 个标签页 ——「图片转 PDF」（添加 / 列表或缩略图 / 排序 / 导出）、「OCR 翻译」、「视频下载」（含 Cookies 管理与 TS 转 MP4）、「图集下载」、「视频放大」、「视频翻译」、「小说朗读」；右上角「⚙ 设定」只放全局设置（默认导出文件夹、Cookies 文件夹、小说朗读的 TTS 根目录与输出目录、浅色/深色主题、字号、桌面快捷方式）。统一 clam 主题 + Microsoft YaHei UI 字体，主要操作按钮高亮，底部状态栏显示当前状态和后台任务。各标签页的任务在切换标签后继续运行（标签名后出现 ●），关闭窗口时若仍有任务会先确认。记住上次的标签页和窗口大小（`config.json` 的 `ui_last_tab` / `ui_geometry` / `ui_zoomed`）
+- **标签页界面**：顶部 7 个标签页 ——「图片转 PDF」（添加 / 列表或缩略图 / 排序 / 导出）、「OCR 翻译」、「视频下载」（含 Cookies 管理与 TS 转 MP4）、「图集下载」、「视频压缩」、「视频翻译」、「小说朗读」；右上角「⚙ 设定」只放全局设置（默认导出文件夹、Cookies 文件夹、小说朗读的 TTS 根目录与输出目录、浅色/深色主题、字号、桌面快捷方式）。统一 clam 主题 + Microsoft YaHei UI 字体，主要操作按钮高亮，底部状态栏显示当前状态和后台任务。各标签页的任务在切换标签后继续运行（标签名后出现 ●），关闭窗口时若仍有任务会先确认。记住上次的标签页和窗口大小（`config.json` 的 `ui_last_tab` / `ui_geometry` / `ui_zoomed`）
 - **视图切换**：「列表」与「缩略图」；缩略图网格显示序号与文件名，支持多选后移除 / 移到第…位；缩略图懒加载并缓存
 - **添加文件夹…**：收集常见图片（jpg/jpeg/png/webp/bmp/tif/tiff；默认跳过 gif）以及 **`.pdf`**，按相对路径**自然排序**；勾选 **「包含子文件夹」**（默认开，写入 `config.json` 的 `include_subfolders`）则递归子目录，取消则仅顶层
 - **拖放添加（Windows）**：将图片、PDF 或文件夹拖到「文件列表」即可加入；文件夹是否递归子目录跟随「包含子文件夹」勾选
@@ -22,7 +22,7 @@
 - **OCR 文本导出 / 本地翻译 / 译文导入**：点「导出英文OCR文本」对列表图片做 OCR，生成带机器稳定键 `===PAGE NNN===` 的 UTF-8 `.txt`（含 `path:` 行）；可点「本地翻译OCR文本」（Ollama 按页）或外部译成中文后点「导入译文并生成图/PDF」，按页序号映射回列表，在原图下方追加中文译文条写入 `translated_zh/`，可选再导出 PDF。Ollama 本地翻译路径保持不变。
 - **下载视频（yt-dlp）**：「视频下载」标签页（也可把 `.ts` 拖进来转成 MP4）
 - **下载图集（gallery-dl）**：「图集下载」标签页：粘贴 E-Hentai / ExHentai 等图集链接；未登录多为预览 webp，可勾选边下边转 jpg；原图需导入对应网站 Cookies（与视频下载共用 `cookies/`）
-- **视频放大（Real-ESRGAN）**：「视频放大」标签页（可把视频或文件夹直接拖进来）：用官方 ncnn-vulkan 引擎把视频放大到 1080p / 2K / 4K（默认 2K）；长视频按段处理，可断点续跑，保留音轨
+- **视频压缩（ffmpeg NVENC）**：「视频压缩」标签页（可把视频或文件夹直接拖进来）：用显卡 H.265 / AV1 把大体积成片（如 Topaz 4K 导出）压到视觉无损的大小，保持分辨率和帧率，输出 `原名_压缩.mp4`
 - **视频翻译（videocaptioner + ffmpeg）**：「视频翻译」标签页（可把视频或文件夹直接拖进来）：剪映免费语音识别 + Google 翻译，把字幕硬烧进画面，输出 `原文件名_字幕版.<原扩展名>` 到源文件同目录（可选同时保留 .srt）；无需 API Key
 - **小说朗读（Qwen + CosyVoice2）**：「小说朗读」标签页：粘贴或导入 / 拖入 txt，用本地 Ollama（默认 `qwen2.5:14b`，独立配置 `novel_tts_ollama_model`，与 OCR 翻译的 `ollama_model` 互不影响）分析角色，按「」/『』规则和村民声线轮换做后处理，可改角色→声线后再用独立 CosyVoice2 环境合成 mp3（可选 wav），支持进度、取消和续跑
 - 底部状态栏提示进度与结果
@@ -206,19 +206,19 @@ gallery-dl -d "%USERPROFILE%\Downloads" [--cookies cookies\e-hentai.org.txt] "ht
 
 
 
-## 视频放大（Real-ESRGAN）
+## 视频压缩（ffmpeg NVENC）
 
-切换到 **视频放大** 标签页（与 PDF / 下载功能互不影响；可把视频文件或文件夹拖到这个标签页）：
+切换到 **视频压缩** 标签页（与 PDF / 下载功能互不影响；可把视频文件或文件夹拖到这个标签页；在「视频下载 / 图集下载」里拖入非 TS 视频也会转到这里）。适合把 Topaz Video 等工具导出的超大 4K 成片压到视觉无损的大小（分辨率和帧率保持不变）：
 
-1. **添加文件…** 或 **添加文件夹…** 把要放大的视频加入队列（可多选，按顺序处理）
-2. **目标分辨率**：默认 **2K（1440p）**，也可选 1080p / 4K。例如 720p 会放大到 2560×1440
-3. **模型**：默认 `realesr-general-x4v3`（适合真人 / 实拍 / 常见 AI 视频）；也可选 `realesrgan-x4plus` 或动漫用的 `realesr-animevideov3`
-4. **降噪强度**（仅通用模型）：0 保留更多质感，1 降噪更强。建议先用较小值，避免脸和头发发「塑料」。官方 ncnn 引擎若不支持 `-dn`，会按强度混合 `realesr-general-x4v3` 与 `realesr-general-wdn-x4v3`（稍慢）
-5. **编码器**：默认自动，有 NVIDIA 显卡时用 `hevc_nvenc`，否则 `libx264`。输出默认在源文件同目录，文件名为 `<原名>_2K.mp4`（也可另选文件夹）
-6. 未找到引擎时点 **安装放大引擎**：下载官方 [xinntao/Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN/releases) 的 Windows ncnn-vulkan 包到项目下已 gitignore 的 `tools/`（走 Vulkan，不用装 CUDA / PyTorch）。ffmpeg 复用系统已安装的（与「下载视频」相同；没有时窗口可提示 `winget install Gyan.FFmpeg`）
-7. 点 **开始放大**。长视频按约 8 秒一段：抽帧 → 放大 → 编码该段 → 删除帧，临时磁盘占用有上限；中断后再开同一文件会跳过已完成的分段。保留原音轨和帧率。**取消** 会结束当前进程
+1. **添加文件…** 或 **添加文件夹…** 把要压缩的视频加入队列（可多选，按顺序处理）
+2. **编码器**：默认 **H.265**（`hevc_nvenc`，加上 `-tag:v hvc1`，兼容较好）；也可选 **AV1**（`av1_nvenc`，通常更小，部分老手机可能无法播放）。没有对应的 NVIDIA 硬件编码时自动回退 `libx265`（日志会说明）
+3. **画质**：默认 **高画质·推荐**（CQ 20），也可选极高画质（CQ 18）、均衡（CQ 23），或自定义 CQ（0–51，数值越小画质越好、文件越大）
+4. 源片若是 10-bit，会按 10-bit（`p010le` / main10）编码；音轨默认复制，无法装进 MP4 时再转 AAC 320k
+5. 输出固定为源文件同目录的 `原名_压缩.mp4`（已有同名文件会自动加 `_1`、`_2`）。先写临时 `.part` 文件，成功后再改名；取消或失败会清掉不完整输出
+6. 可选勾选 **压缩成功后删除原文件**（默认关；只有输出存在、非空、且时长与源片相差不超过约 1 秒时才删）。默认开启 **压缩后未变小则保留原文件**（丢弃压缩结果）
+7. 点 **开始压缩**。进度按 ffmpeg 的 `time=` 对照源片时长显示。**取消** 会结束当前进程并跳过剩余队列
 
-后台线程 + 子进程（Windows 无黑框）运行，界面不卡；进度经队列交给 Tk 主线程（`after()` 轮询）。逻辑在 `video_upscale.py`（无 Tk 依赖，有单元测试）。命令行也可：`python video_upscale.py -i clip.mp4 --target 2K`。
+后台线程 + 子进程（Windows 无黑框）运行，界面不卡；进度经队列交给 Tk 主线程（`after()` 轮询）。逻辑在 `video_compress.py`（无 Tk 依赖，有单元测试）。ffmpeg 与「视频下载 / 视频翻译」共用（未找到时可执行 `winget install Gyan.FFmpeg`）。
 
 ## 视频翻译（videocaptioner + ffmpeg）
 
@@ -230,7 +230,7 @@ gallery-dl -d "%USERPROFILE%\Downloads" [--cookies cookies\e-hentai.org.txt] "ht
 4. 点 **开始翻译**：剪映免费语音识别 → Google 翻译 → ffmpeg 把字幕硬烧进画面。全程不需要 API Key
 5. 输出固定为源文件同目录的 `原文件名_字幕版.<原扩展名>`。**取消** 会结束当前进程并跳过剩余队列
 
-依赖：`videocaptioner`（若未安装，标签页会提示，可点「安装 videocaptioner」装进本工具使用的 Python）和系统已有的 ffmpeg（与「视频下载 / 视频放大」共用）。后台线程 + 子进程（Windows 无黑框）运行；逻辑在 `video_translate.py`（无 Tk 依赖，有单元测试）。
+依赖：`videocaptioner`（若未安装，标签页会提示，可点「安装 videocaptioner」装进本工具使用的 Python）和系统已有的 ffmpeg（与「视频下载 / 视频压缩」共用）。后台线程 + 子进程（Windows 无黑框）运行；逻辑在 `video_translate.py`（无 Tk 依赖，有单元测试）。
 
 ## 本地 MT（Ollama）
 
@@ -249,7 +249,7 @@ gallery-dl -d "%USERPROFILE%\Downloads" [--cookies cookies\e-hentai.org.txt] "ht
 
 ## 小说朗读（Qwen + CosyVoice2）
 
-切换到 **小说朗读** 标签页（与 PDF / 下载 / 放大互不影响；可把 `.txt` 拖到这个标签页）：
+切换到 **小说朗读** 标签页（与 PDF / 下载 / 压缩互不影响；可把 `.txt` 拖到这个标签页）：
 
 1. 把小说粘贴到文本框，或点「导入 txt」。标题默认取第一行，可改。
 2. 选择 Ollama 模型（默认 `qwen2.5:14b`，写入独立的 `novel_tts_ollama_model`，不沿用 OCR 翻译的 `ollama_model`）。先点 **「分析角色」**，核对角色表里的声线（旁白说书、御姐、可爱搭档、村民、人群），需要的话改下拉框。
@@ -317,7 +317,7 @@ img-stitch-pdf/
 ├── video_dl.py                  # 下载视频：yt-dlp 命令构建 / 进度解析 / 队列与取消
 ├── ts_convert.py                # TS 转 MP4：无损封装 / 回退重编码 / 合并与取消
 ├── gallery_fetch.py             # 下载图集：gallery-dl 命令构建 / webp→jpg
-├── video_upscale.py             # 视频放大：Real-ESRGAN 分段放大 / 续跑 / 命令构建
+├── video_compress.py            # 视频压缩：NVENC H.265/AV1 / 画质档位 / 取消与删源
 ├── video_translate.py           # 视频翻译：转录 / 翻译 / ffmpeg 硬烧录字幕
 ├── novel_tts.py                 # 小说朗读：分角、后处理、Ollama、续跑（无 torch）
 ├── novel_tts_worker.py          # CosyVoice2 子进程工人（在 TTS venv 中运行）

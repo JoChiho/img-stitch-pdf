@@ -9,7 +9,7 @@
 可选：本地 EN→ZH 图片翻译（EasyOCR + Ollama / Argos），将中文绘制到
 原图目录下新建子文件夹 ``translated_zh/``（不与原图同级混放，便于清理），再走同一套多页 PDF 导出。
 
-界面为标签页：图片转 PDF · OCR 翻译 · 视频下载（yt-dlp，`video_dl.py`，含 TS 转 MP4）· 图集下载（gallery-dl，`gallery_fetch.py`）· 视频放大（Real-ESRGAN，`video_upscale.py`）· 视频翻译（`video_translate.py`）· 小说朗读。
+界面为标签页：图片转 PDF · OCR 翻译 · 视频下载（yt-dlp，`video_dl.py`，含 TS 转 MP4）· 图集下载（gallery-dl，`gallery_fetch.py`）· 视频压缩（`video_compress.py`）· 视频翻译（`video_translate.py`）· 小说朗读。
 """
 
 from __future__ import annotations
@@ -1111,13 +1111,13 @@ def set_video_ts_delete_source_config(value: bool) -> bool:
 
 # ---------------------------------------------------------------- UI preferences (tabs / window / theme)
 
-UI_TAB_KEYS: Tuple[str, ...] = ("pdf", "ocr", "video", "gallery", "upscale", "translate", "tts")
+UI_TAB_KEYS: Tuple[str, ...] = ("pdf", "ocr", "video", "gallery", "compress", "translate", "tts")
 UI_TAB_TITLES: Dict[str, str] = {
     "pdf": "图片转 PDF",
     "ocr": "OCR 翻译",
     "video": "视频下载",
     "gallery": "图集下载",
-    "upscale": "视频放大",
+    "compress": "视频压缩",
     "translate": "视频翻译",
     "tts": "小说朗读",
 }
@@ -1197,6 +1197,8 @@ def set_ui_font_size_config(value: str) -> str:
 
 def get_ui_last_tab_config() -> str:
     v = load_config().get("ui_last_tab")
+    if v == "upscale":
+        v = "compress"
     return v if isinstance(v, str) and v in UI_TAB_KEYS else UI_TAB_KEYS[0]
 
 
@@ -1400,7 +1402,7 @@ def open_folder_in_explorer(path: Path) -> None:
 
 
 class ToolPanel(ttk.Frame if ttk is not None else object):  # type: ignore[misc]
-    """Base for the tool tabs (视频下载 / 图集下载 / 视频放大).
+    """Base for the tool tabs (视频下载 / 图集下载 / 视频压缩).
 
     Each panel is a plain ``ttk.Frame`` embedded in the main window's notebook.
     Worker threads only put tuples on ``self._events``; the Tk main thread drains
@@ -2723,100 +2725,507 @@ class GalleryDownloadPanel(ToolPanel):
 GalleryDownloadDialog = GalleryDownloadPanel
 
 
-# ---------------------------------------------------------------- video upscale (Real-ESRGAN)
+# ---------------------------------------------------------------- video compress
 
 
-def get_video_upscale_out_dir_config() -> Optional[Path]:
-    """Persisted output folder; None means「与源文件同目录」."""
-    raw = load_config().get("video_upscale_out_dir")
-    if isinstance(raw, str) and raw.strip():
-        try:
-            return Path(raw).expanduser()
-        except Exception:
-            pass
-    return None
+def get_video_compress_encoder_config() -> str:
+    import video_compress as vc
+
+    raw = load_config().get("video_compress_encoder")
+    return vc.normalize_encoder_choice(raw if isinstance(raw, str) else None)
 
 
-def set_video_upscale_out_dir_config(path: Optional[Union[str, Path]]) -> Optional[Path]:
+def set_video_compress_encoder_config(value: str) -> str:
+    import video_compress as vc
+
+    key = vc.normalize_encoder_choice(value)
     data = load_config()
-    if path is None or str(path).strip() == "":
-        data["video_upscale_out_dir"] = ""
-        save_config(data)
-        return None
-    out = Path(path).expanduser()
-    data["video_upscale_out_dir"] = str(out)
-    save_config(data)
-    return out
-
-
-def get_video_upscale_target_config() -> str:
-    import video_upscale as vu
-
-    raw = load_config().get("video_upscale_target")
-    return vu.normalize_target(raw if isinstance(raw, str) else None)
-
-
-def set_video_upscale_target_config(value: str) -> str:
-    import video_upscale as vu
-
-    key = vu.normalize_target(value)
-    data = load_config()
-    data["video_upscale_target"] = key
+    data["video_compress_encoder"] = key
     save_config(data)
     return key
 
 
-def get_video_upscale_model_config() -> str:
-    import video_upscale as vu
+def get_video_compress_quality_config() -> str:
+    import video_compress as vc
 
-    raw = load_config().get("video_upscale_model")
-    if isinstance(raw, str) and raw in vu.MODEL_INFO:
-        return raw
-    return vu.DEFAULT_MODEL
+    raw = load_config().get("video_compress_quality")
+    return vc.normalize_quality_choice(raw if isinstance(raw, str) else None)
 
 
-def set_video_upscale_model_config(value: str) -> str:
-    import video_upscale as vu
+def set_video_compress_quality_config(value: str) -> str:
+    import video_compress as vc
 
-    key = value if value in vu.MODEL_INFO else vu.DEFAULT_MODEL
+    key = vc.normalize_quality_choice(value)
     data = load_config()
-    data["video_upscale_model"] = key
+    data["video_compress_quality"] = key
     save_config(data)
     return key
 
 
-def get_video_upscale_denoise_config() -> float:
-    import video_upscale as vu
+def get_video_compress_cq_config() -> int:
+    import video_compress as vc
 
-    raw = load_config().get("video_upscale_denoise")
-    return vu.clamp_denoise(raw if raw is not None else vu.DEFAULT_DENOISE)
+    raw = load_config().get("video_compress_cq")
+    return vc.clamp_cq(raw if raw is not None else vc.quality_cq(get_video_compress_quality_config()))
 
 
-def set_video_upscale_denoise_config(value: float) -> float:
-    import video_upscale as vu
+def set_video_compress_cq_config(value) -> int:
+    import video_compress as vc
 
-    flag = vu.clamp_denoise(value)
+    flag = vc.clamp_cq(value)
     data = load_config()
-    data["video_upscale_denoise"] = flag
+    data["video_compress_cq"] = flag
     save_config(data)
     return flag
 
 
-def get_video_upscale_encoder_config() -> str:
-    import video_upscale as vu
+def get_video_compress_delete_source_config() -> bool:
+    """Return persisted ``video_compress_delete_source`` (default False)."""
+    raw = load_config().get("video_compress_delete_source")
+    if raw is None:
+        return False
+    if isinstance(raw, str):
+        return raw.strip().lower() in ("1", "true", "yes", "on")
+    return bool(raw)
 
-    raw = load_config().get("video_upscale_encoder")
-    return vu.normalize_encoder_choice(raw if isinstance(raw, str) else None)
 
-
-def set_video_upscale_encoder_config(value: str) -> str:
-    import video_upscale as vu
-
-    key = vu.normalize_encoder_choice(value)
+def set_video_compress_delete_source_config(value: bool) -> bool:
+    flag = bool(value)
     data = load_config()
-    data["video_upscale_encoder"] = key
+    data["video_compress_delete_source"] = flag
     save_config(data)
-    return key
+    return flag
+
+
+def get_video_compress_skip_if_not_smaller_config() -> bool:
+    """Return persisted ``video_compress_skip_if_not_smaller`` (default True)."""
+    raw = load_config().get("video_compress_skip_if_not_smaller")
+    if raw is None:
+        return True
+    if isinstance(raw, str):
+        return raw.strip().lower() in ("1", "true", "yes", "on")
+    return bool(raw)
+
+
+def set_video_compress_skip_if_not_smaller_config(value: bool) -> bool:
+    flag = bool(value)
+    data = load_config()
+    data["video_compress_skip_if_not_smaller"] = flag
+    save_config(data)
+    return flag
+
+
+class VideoCompressPanel(ToolPanel):
+    """「视频压缩」标签页：NVENC 视觉无损压缩大体积成片（如 Topaz 4K 导出）。
+
+    后台线程只往 ``self._events`` 放元组；Tk 只在主线程经 ``after()`` 轮询处理。
+    """
+
+    TAB_TITLE = "视频压缩"
+    ENCODER_LABELS = (
+        ("hevc", "H.265（兼容较好，推荐）"),
+        ("av1", "AV1（体积更小，部分老设备可能无法播放）"),
+    )
+    QUALITY_LABELS = (
+        ("extreme", "极高画质"),
+        ("high", "高画质·推荐"),
+        ("balanced", "均衡"),
+        ("custom", "自定义"),
+    )
+
+    def __init__(self, master, app: "App") -> None:
+        super().__init__(master, app)
+        import video_compress as vc
+
+        self._vc = vc
+        self._tools: dict = {}
+        self._files: List[Path] = []
+
+        self.encoder_var = tk.StringVar(value=get_video_compress_encoder_config())
+        self.quality_var = tk.StringVar(value=get_video_compress_quality_config())
+        self.cq_var = tk.IntVar(value=get_video_compress_cq_config())
+        self.delete_source_var = tk.BooleanVar(value=get_video_compress_delete_source_config())
+        self.skip_var = tk.BooleanVar(value=get_video_compress_skip_if_not_smaller_config())
+        self.tool_var = tk.StringVar(value="正在检测 ffmpeg / 硬件编码器…")
+
+        self._build()
+        self._sync_cq_state()
+        self._start_polling()
+        self._probe_tools_async()
+
+    def drop_targets(self) -> list:
+        """Widgets that should accept dropped video files / folders."""
+        return [w for w in (self, getattr(self, "file_list", None)) if w is not None]
+
+    def add_dropped(self, paths: Sequence[Path]) -> int:
+        """Add dropped files / folders (top-level videos of a folder). Returns #videos found."""
+        found = self._vc.collect_video_files(paths)
+        if found:
+            self._add_paths(found)
+        return len(found)
+
+    def _build(self) -> None:
+        app = self.app
+        vc = self._vc
+        pad = {"padx": 10, "pady": (8, 0)}
+        root = ttk.Frame(self)
+        root.pack(fill=tk.BOTH, expand=True, padx=6, pady=(2, 8))
+
+        files_outer, files_fr = app._make_section(root, "视频文件（按顺序压缩；可把视频或文件夹拖到这里）")
+        files_outer.pack(fill=tk.X, **pad)
+        list_row = ttk.Frame(files_fr, style="Card.TFrame")
+        list_row.pack(fill=tk.X)
+        self.file_list = tk.Listbox(list_row, height=6, selectmode=tk.EXTENDED, exportselection=False)
+        app.style_listbox(self.file_list)
+        scroll = ttk.Scrollbar(list_row, orient=tk.VERTICAL, command=self.file_list.yview)
+        self.file_list.configure(yscrollcommand=scroll.set)
+        self.file_list.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        scroll.pack(side=tk.LEFT, fill=tk.Y)
+        btns = ttk.Frame(list_row, style="Card.TFrame")
+        btns.pack(side=tk.LEFT, fill=tk.Y, padx=(8, 0))
+        ttk.Button(btns, text="添加文件…", command=self._add_files).pack(fill=tk.X, pady=(0, 4))
+        ttk.Button(btns, text="添加文件夹…", command=self._add_folder).pack(fill=tk.X, pady=(0, 4))
+        ttk.Button(btns, text="移除选中", command=self._remove_selected).pack(fill=tk.X, pady=(0, 4))
+        ttk.Button(btns, text="清空", command=self._clear_files).pack(fill=tk.X)
+
+        opt_outer, opt_fr = app._make_section(root, "选项")
+        opt_outer.pack(fill=tk.X, **pad)
+
+        row1 = ttk.Frame(opt_fr, style="Card.TFrame")
+        row1.pack(fill=tk.X)
+        ttk.Label(row1, text="编码器：", style="Card.TLabel").pack(side=tk.LEFT)
+        enc_values = [lab for _k, lab in self.ENCODER_LABELS]
+        self._encoder_combo = ttk.Combobox(row1, values=enc_values, width=36, state="readonly")
+        self._encoder_combo.pack(side=tk.LEFT)
+        self._encoder_combo.set(dict(self.ENCODER_LABELS).get(self.encoder_var.get(), enc_values[0]))
+        self._encoder_combo.bind("<<ComboboxSelected>>", self._on_encoder_change)
+
+        ttk.Label(row1, text="画质：", style="Card.TLabel").pack(side=tk.LEFT, padx=(16, 0))
+        q_values = [lab for _k, lab in self.QUALITY_LABELS]
+        self._quality_combo = ttk.Combobox(row1, values=q_values, width=14, state="readonly")
+        self._quality_combo.pack(side=tk.LEFT)
+        self._quality_combo.set(dict(self.QUALITY_LABELS).get(self.quality_var.get(), q_values[1]))
+        self._quality_combo.bind("<<ComboboxSelected>>", self._on_quality_change)
+
+        ttk.Label(row1, text="CQ：", style="Card.TLabel").pack(side=tk.LEFT, padx=(16, 0))
+        self._cq_spin = ttk.Spinbox(
+            row1,
+            from_=vc.MIN_CQ,
+            to=vc.MAX_CQ,
+            increment=1,
+            width=5,
+            textvariable=self.cq_var,
+            command=self._on_cq_change,
+        )
+        self._cq_spin.pack(side=tk.LEFT)
+        self._cq_spin.bind("<FocusOut>", self._on_cq_change)
+        self._cq_spin.bind("<Return>", self._on_cq_change)
+
+        row2 = ttk.Frame(opt_fr, style="Card.TFrame")
+        row2.pack(fill=tk.X, pady=(6, 0))
+        ttk.Checkbutton(
+            row2,
+            text="压缩成功后删除原文件",
+            variable=self.delete_source_var,
+            command=self._on_delete_toggle,
+        ).pack(side=tk.LEFT)
+        ttk.Checkbutton(
+            row2,
+            text="压缩后未变小则保留原文件",
+            variable=self.skip_var,
+            command=self._on_skip_toggle,
+        ).pack(side=tk.LEFT, padx=(16, 0))
+
+        row3 = ttk.Frame(opt_fr, style="Card.TFrame")
+        row3.pack(fill=tk.X, pady=(6, 0))
+        ttk.Label(row3, textvariable=self.tool_var, style="Muted.TLabel", wraplength=760, justify=tk.LEFT).pack(
+            side=tk.LEFT, fill=tk.X, expand=True
+        )
+
+        run_outer, run_fr = app._make_section(root, "压缩", export=True)
+        run_outer.pack(fill=tk.BOTH, expand=True, **pad)
+        brow = ttk.Frame(run_fr, style="Card.TFrame")
+        brow.pack(fill=tk.X, pady=(0, 6))
+        self._start_btn = ttk.Button(brow, text="开始压缩", command=self._start, style="Primary.TButton")
+        self._start_btn.pack(side=tk.LEFT, padx=(0, 6))
+        self._cancel_btn = ttk.Button(brow, text="取消", command=self._cancel, state=tk.DISABLED)
+        self._cancel_btn.pack(side=tk.LEFT, padx=4)
+        self._open_dir_btn = ttk.Button(brow, text="打开所在文件夹", command=self._open_dir)
+        self._open_dir_btn.pack(side=tk.LEFT, padx=4)
+        self._make_progress(run_fr)
+        self._make_log(run_fr)
+
+    def _set_busy(self, busy: bool) -> None:
+        self._busy = busy
+        self._start_btn.configure(state=tk.DISABLED if busy else tk.NORMAL)
+        self._cancel_btn.configure(state=tk.NORMAL if busy else tk.DISABLED)
+        st = tk.DISABLED if busy else "readonly"
+        try:
+            self._encoder_combo.configure(state=st)
+            self._quality_combo.configure(state=st)
+        except tk.TclError:
+            pass
+        self._sync_cq_state()
+
+    def _refresh_file_list(self) -> None:
+        self.file_list.delete(0, tk.END)
+        for p in self._files:
+            self.file_list.insert(tk.END, str(p))
+
+    def _add_paths(self, paths: Sequence[Path]) -> None:
+        existing = {str(p).lower() for p in self._files}
+        added = 0
+        for p in paths:
+            if not p.is_file() or not self._vc.is_video_file(p):
+                continue
+            key = str(p).lower()
+            if key in existing:
+                continue
+            self._files.append(p)
+            existing.add(key)
+            added += 1
+        self._refresh_file_list()
+        if added:
+            self._log(f"已添加 {added} 个视频")
+
+    def _add_files(self) -> None:
+        vc = self._vc
+        patterns = " ".join(f"*{ext}" for ext in vc.VIDEO_EXTS)
+        chosen = filedialog.askopenfilenames(
+            title="选择要压缩的视频",
+            filetypes=[("视频", patterns), ("所有文件", "*.*")],
+            parent=self,
+        )
+        if chosen:
+            self._add_paths([Path(p) for p in chosen])
+
+    def _add_folder(self) -> None:
+        chosen = filedialog.askdirectory(title="选择包含视频的文件夹", parent=self)
+        if not chosen:
+            return
+        found = self._vc.collect_video_files([Path(chosen)])
+        if not found:
+            messagebox.showinfo("提示", "这个文件夹里没有常见视频文件。", parent=self)
+            return
+        self._add_paths(found)
+
+    def _remove_selected(self) -> None:
+        sel = list(self.file_list.curselection())
+        if not sel:
+            return
+        for i in reversed(sel):
+            if 0 <= i < len(self._files):
+                del self._files[i]
+        self._refresh_file_list()
+
+    def _clear_files(self) -> None:
+        self._files.clear()
+        self._refresh_file_list()
+
+    def _on_encoder_change(self, _evt=None) -> None:
+        label = self._encoder_combo.get()
+        key = next((k for k, lab in self.ENCODER_LABELS if lab == label), "hevc")
+        self.encoder_var.set(set_video_compress_encoder_config(key))
+
+    def _on_quality_change(self, _evt=None) -> None:
+        import video_compress as vc
+
+        label = self._quality_combo.get()
+        key = next((k for k, lab in self.QUALITY_LABELS if lab == label), vc.DEFAULT_QUALITY)
+        self.quality_var.set(set_video_compress_quality_config(key))
+        if key != vc.QUALITY_CUSTOM:
+            cq = vc.quality_cq(key)
+            self.cq_var.set(cq)
+            set_video_compress_cq_config(cq)
+        self._sync_cq_state()
+
+    def _on_cq_change(self, _evt=None) -> None:
+        import video_compress as vc
+
+        try:
+            cq = set_video_compress_cq_config(self.cq_var.get())
+        except (tk.TclError, TypeError, ValueError):
+            cq = set_video_compress_cq_config(vc.DEFAULT_CQ)
+            self.cq_var.set(cq)
+            return
+        self.cq_var.set(cq)
+        # editing CQ switches the preset to 自定义 unless it still matches one
+        matched = next((k for k, (_lab, v) in vc.QUALITY_PRESETS.items() if v == cq), vc.QUALITY_CUSTOM)
+        if matched != self.quality_var.get():
+            self.quality_var.set(set_video_compress_quality_config(matched))
+            self._quality_combo.set(dict(self.QUALITY_LABELS)[matched])
+        self._sync_cq_state()
+
+    def _sync_cq_state(self) -> None:
+        custom = self.quality_var.get() == "custom" or not self._busy
+        # CQ spinbox stays editable so the user can pick a custom value; disable only while busy
+        try:
+            self._cq_spin.configure(state=tk.DISABLED if self._busy else tk.NORMAL)
+        except (tk.TclError, AttributeError):
+            pass
+
+    def _on_delete_toggle(self) -> None:
+        set_video_compress_delete_source_config(bool(self.delete_source_var.get()))
+
+    def _on_skip_toggle(self) -> None:
+        set_video_compress_skip_if_not_smaller_config(bool(self.skip_var.get()))
+
+    def _open_dir(self) -> None:
+        if self._files:
+            d = self._files[0].parent
+        else:
+            messagebox.showinfo("打开文件夹", "输出在源文件同目录。请先添加一个视频。", parent=self)
+            return
+        try:
+            d.mkdir(parents=True, exist_ok=True)
+            open_folder_in_explorer(d)
+        except Exception as e:
+            messagebox.showerror("打开失败", str(e), parent=self)
+
+    def _probe_tools_async(self) -> None:
+        vc = self._vc
+
+        def worker() -> None:
+            try:
+                info = vc.probe_tools()
+            except Exception as e:  # pragma: no cover
+                info = {"error": str(e), "ffmpeg": None, "ffprobe": None, "encoders": []}
+            self._emit(("tools", info))
+
+        threading.Thread(target=worker, daemon=True, name="vcompress-probe").start()
+
+    def _apply_tools(self, info: dict) -> None:
+        self._tools = info or {}
+        ffmpeg = info.get("ffmpeg")
+        ffprobe = info.get("ffprobe")
+        parts = []
+        if ffmpeg and ffprobe:
+            parts.append("已找到 ffmpeg / ffprobe")
+            names = []
+            if info.get("has_hevc_nvenc"):
+                names.append("H.265")
+            if info.get("has_av1_nvenc"):
+                names.append("AV1")
+            if names:
+                parts.append("NVIDIA 硬件编码：" + " / ".join(names) + " 可用")
+            elif info.get("has_libx265"):
+                parts.append("未检测到 NVENC，将回退为 libx265（CPU，较慢）")
+            else:
+                parts.append("未检测到 hevc_nvenc / av1_nvenc / libx265")
+        else:
+            parts.append("未找到 ffmpeg / ffprobe，无法压缩。可执行：winget install Gyan.FFmpeg")
+        if info.get("error"):
+            parts.append(str(info["error"]))
+        self.tool_var.set(" · ".join(parts))
+
+    def _start(self) -> None:
+        if self._busy:
+            return
+        if not self._files:
+            messagebox.showinfo("提示", "请先添加要压缩的视频。", parent=self)
+            return
+        ffmpeg = self._tools.get("ffmpeg")
+        ffprobe = self._tools.get("ffprobe")
+        if not ffmpeg or not ffprobe:
+            messagebox.showerror("未找到 ffmpeg", self._vc.missing_ffmpeg_hint(), parent=self)
+            self._probe_tools_async()
+            return
+        self._on_encoder_change()
+        self._on_quality_change()
+        self._on_cq_change()
+        encoder = get_video_compress_encoder_config()
+        quality = get_video_compress_quality_config()
+        cq = get_video_compress_cq_config()
+        delete_source = set_video_compress_delete_source_config(bool(self.delete_source_var.get()))
+        skip = set_video_compress_skip_if_not_smaller_config(bool(self.skip_var.get()))
+        encoders = list(self._tools.get("encoders") or [])
+        self._runner = self._vc.CompressRunner(
+            list(self._files),
+            ffmpeg=ffmpeg,
+            ffprobe=ffprobe,
+            encoder=encoder,
+            encoders=encoders,
+            quality=quality,
+            cq=cq,
+            delete_source=delete_source,
+            skip_if_not_smaller=skip,
+            on_event=self._emit,
+        )
+        self.progress_var.set(0.0)
+        self.progress_text_var.set(f"准备压缩 {len(self._files)} 个文件…")
+        self._set_busy(True)
+
+        def worker() -> None:
+            try:
+                self._runner.run()
+            except Exception as e:  # pragma: no cover
+                self._emit(("log", f"压缩线程异常：{e}"))
+                self._emit(("finished", 0, len(self._files), False))
+
+        threading.Thread(target=worker, daemon=True, name="video-compress").start()
+        self.app._set_status(f"视频压缩中（{len(self._files)} 个文件）…")
+
+    def _cancel(self) -> None:
+        runner = self._runner
+        if runner is not None:
+            self._log("正在取消…")
+            threading.Thread(target=runner.cancel, daemon=True, name="vcompress-cancel").start()
+
+    def _handle_event(self, ev: tuple) -> None:
+        if not ev:
+            return
+        kind = ev[0]
+        if kind == "log":
+            self._log(str(ev[1]))
+        elif kind == "tools":
+            self._apply_tools(ev[1] if len(ev) > 1 else {})
+        elif kind == "start":
+            _, idx, n, path = ev
+            self.progress_text_var.set(f"[{idx}/{n}] {Path(path).name}")
+        elif kind == "progress":
+            _, idx, n, info = ev
+            overall = float((info or {}).get("overall") or (info or {}).get("percent") or 0.0)
+            self.progress_var.set(max(0.0, min(100.0, overall)))
+            text = (info or {}).get("text") or ""
+            pct = (info or {}).get("percent")
+            label = f"[{idx}/{n}]"
+            if pct is not None:
+                label += f" {float(pct):.0f}%"
+            if text:
+                label += f" {text}"
+            self.progress_text_var.set(label)
+        elif kind == "source_deleted":
+            path = ev[1]
+            self._files = [p for p in self._files if p != path]
+            self._refresh_file_list()
+        elif kind == "item_done":
+            _, idx, n, path, rc, out_path = ev
+            if rc == 0 and out_path:
+                self._log(f"✓ [{idx}/{n}] 完成 → {out_path}")
+            elif self._runner is not None and self._runner.cancelled:
+                self._log(f"✗ [{idx}/{n}] 已取消")
+            else:
+                self._log(f"✗ [{idx}/{n}] 失败（退出码 {rc}）")
+        elif kind == "finished":
+            _, ok, failed, cancelled = ev
+            self._runner = None
+            self._set_busy(False)
+            if cancelled:
+                msg = f"已取消。成功 {ok} 个，未完成 {failed} 个。"
+            else:
+                msg = f"压缩结束：成功 {ok} 个，失败 {failed} 个。"
+            self.progress_text_var.set(msg)
+            self._log(msg)
+            self.app._set_status(f"视频{msg}")
+
+    def _cancel_jobs(self) -> None:
+        runner = self._runner
+        if runner is not None:
+            threading.Thread(target=runner.cancel, daemon=True, name="vcompress-cancel").start()
+
+
+VideoCompressDialog = VideoCompressPanel
+
 
 
 
@@ -2854,561 +3263,6 @@ def set_video_translate_keep_srt_config(value: bool) -> bool:
     data["video_translate_keep_srt"] = flag
     save_config(data)
     return flag
-
-
-class VideoUpscalePanel(ToolPanel):
-    """「视频放大」标签页：Real-ESRGAN ncnn-vulkan 分段放大长视频。
-
-    后台线程只往 ``self._events`` 放元组；Tk 只在主线程经 ``after()`` 轮询处理。
-    """
-
-    TAB_TITLE = "视频放大"
-    TARGET_LABELS = (("2K", "2K（1440p）"), ("1080p", "1080p"), ("4K", "4K"))
-    ENCODER_LABELS = (
-        ("h264", "H.264（兼容最好，Drive/手机可在线播）"),
-        ("hevc", "H.265/HEVC（体积更小）"),
-    )
-
-    def __init__(self, master, app: "App") -> None:
-        super().__init__(master, app)
-        import video_upscale as vu
-
-        self._vu = vu
-        self._install_cancel = threading.Event()
-        self._asked_install = False
-        self._tools: dict = {}
-        self._files: List[Path] = []
-
-        saved_dir = get_video_upscale_out_dir_config()
-        self.beside_src_var = tk.BooleanVar(value=saved_dir is None)
-        self.out_dir_var = tk.StringVar(value=str(saved_dir) if saved_dir else "")
-        self.target_var = tk.StringVar(value=get_video_upscale_target_config())
-        self.model_var = tk.StringVar(value=get_video_upscale_model_config())
-        self.denoise_var = tk.DoubleVar(value=get_video_upscale_denoise_config())
-        self.encoder_var = tk.StringVar(value=get_video_upscale_encoder_config())
-        self.tool_var = tk.StringVar(value="正在检测放大引擎 / ffmpeg…")
-        self.denoise_label_var = tk.StringVar(value="")
-
-        self._build()
-        self._sync_denoise_state()
-        self._sync_out_dir_state()
-        self._start_polling()
-        self._probe_tools_async()
-
-    def drop_targets(self) -> list:
-        """Widgets that should accept dropped video files / folders."""
-        return [w for w in (self, getattr(self, "file_list", None)) if w is not None]
-
-    def add_dropped(self, paths: Sequence[Path]) -> int:
-        """Add dropped files / folders (top-level videos of a folder). Returns #videos found."""
-        found: List[Path] = []
-        for p in paths:
-            try:
-                if p.is_dir():
-                    for c in sorted(p.iterdir(), key=lambda q: natural_key(q.name)):
-                        if c.is_file() and self._vu.is_video_file(c):
-                            found.append(c)
-                elif p.is_file() and self._vu.is_video_file(p):
-                    found.append(p)
-            except OSError:
-                continue
-        if found:
-            self._add_paths(found)
-        return len(found)
-
-    def _build(self) -> None:
-        app = self.app
-        vu = self._vu
-        pad = {"padx": 10, "pady": (8, 0)}
-        root = ttk.Frame(self)
-        root.pack(fill=tk.BOTH, expand=True, padx=6, pady=(2, 8))
-
-        files_outer, files_fr = app._make_section(root, "视频文件（按顺序放大；可把视频或文件夹拖到这里）")
-        files_outer.pack(fill=tk.X, **pad)
-        list_row = ttk.Frame(files_fr, style="Card.TFrame")
-        list_row.pack(fill=tk.X)
-        self.file_list = tk.Listbox(list_row, height=6, selectmode=tk.EXTENDED, exportselection=False)
-        app.style_listbox(self.file_list)
-        scroll = ttk.Scrollbar(list_row, orient=tk.VERTICAL, command=self.file_list.yview)
-        self.file_list.configure(yscrollcommand=scroll.set)
-        self.file_list.pack(side=tk.LEFT, fill=tk.X, expand=True)
-        scroll.pack(side=tk.LEFT, fill=tk.Y)
-        btns = ttk.Frame(list_row, style="Card.TFrame")
-        btns.pack(side=tk.LEFT, fill=tk.Y, padx=(8, 0))
-        ttk.Button(btns, text="添加文件…", command=self._add_files).pack(fill=tk.X, pady=(0, 4))
-        ttk.Button(btns, text="添加文件夹…", command=self._add_folder).pack(fill=tk.X, pady=(0, 4))
-        ttk.Button(btns, text="移除选中", command=self._remove_selected).pack(fill=tk.X, pady=(0, 4))
-        ttk.Button(btns, text="清空", command=self._clear_files).pack(fill=tk.X)
-
-        opt_outer, opt_fr = app._make_section(root, "选项")
-        opt_outer.pack(fill=tk.X, **pad)
-
-        row1 = ttk.Frame(opt_fr, style="Card.TFrame")
-        row1.pack(fill=tk.X)
-        ttk.Checkbutton(
-            row1,
-            text="输出到源文件同目录",
-            variable=self.beside_src_var,
-            command=self._on_beside_toggle,
-        ).pack(side=tk.LEFT)
-        ttk.Label(row1, text="或保存到：", style="Card.TLabel").pack(side=tk.LEFT, padx=(12, 0))
-        self._out_entry = ttk.Entry(row1, textvariable=self.out_dir_var)
-        self._out_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 4))
-        self._choose_dir_btn = ttk.Button(row1, text="选择文件夹…", command=self._choose_dir)
-        self._choose_dir_btn.pack(side=tk.LEFT, padx=2)
-        self._open_dir_btn = ttk.Button(row1, text="打开文件夹", command=self._open_dir)
-        self._open_dir_btn.pack(side=tk.LEFT, padx=2)
-
-        row2 = ttk.Frame(opt_fr, style="Card.TFrame")
-        row2.pack(fill=tk.X, pady=(6, 0))
-        ttk.Label(row2, text="目标分辨率：", style="Card.TLabel").pack(side=tk.LEFT)
-        target_values = [lab for _k, lab in self.TARGET_LABELS]
-        self._target_combo = ttk.Combobox(
-            row2, values=target_values, width=14, state="readonly"
-        )
-        self._target_combo.pack(side=tk.LEFT)
-        self._target_combo.set(dict(self.TARGET_LABELS).get(self.target_var.get(), "2K（1440p）"))
-        self._target_combo.bind("<<ComboboxSelected>>", self._on_target_change)
-
-        ttk.Label(row2, text="模型：", style="Card.TLabel").pack(side=tk.LEFT, padx=(16, 0))
-        model_values = [f"{k} — {vu.MODEL_INFO[k]['label']}" for k in vu.MODEL_CHOICES]
-        self._model_combo = ttk.Combobox(row2, values=model_values, width=36, state="readonly")
-        self._model_combo.pack(side=tk.LEFT)
-        cur_m = self.model_var.get()
-        self._model_combo.set(f"{cur_m} — {vu.MODEL_INFO.get(cur_m, {}).get('label', '')}")
-        self._model_combo.bind("<<ComboboxSelected>>", self._on_model_change)
-
-        row3 = ttk.Frame(opt_fr, style="Card.TFrame")
-        row3.pack(fill=tk.X, pady=(6, 0))
-        ttk.Label(row3, text="降噪强度：", style="Card.TLabel").pack(side=tk.LEFT)
-        self._denoise_scale = ttk.Scale(
-            row3,
-            from_=0.0,
-            to=1.0,
-            variable=self.denoise_var,
-            command=lambda _v: self._on_denoise_change(),
-        )
-        self._denoise_scale.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=6)
-        ttk.Label(row3, textvariable=self.denoise_label_var, style="Card.TLabel", width=8).pack(side=tk.LEFT)
-        ttk.Label(row3, text="编码器：", style="Card.TLabel").pack(side=tk.LEFT, padx=(12, 0))
-        enc_values = [lab for _k, lab in self.ENCODER_LABELS]
-        self._encoder_combo = ttk.Combobox(row3, values=enc_values, width=40, state="readonly")
-        self._encoder_combo.pack(side=tk.LEFT)
-        self._encoder_combo.set(dict(self.ENCODER_LABELS).get(self.encoder_var.get(), enc_values[0]))
-        self._encoder_combo.bind("<<ComboboxSelected>>", self._on_encoder_change)
-
-        row4 = ttk.Frame(opt_fr, style="Card.TFrame")
-        row4.pack(fill=tk.X, pady=(6, 0))
-        ttk.Label(row4, textvariable=self.tool_var, style="Muted.TLabel", wraplength=620, justify=tk.LEFT).pack(
-            side=tk.LEFT, fill=tk.X, expand=True
-        )
-        self._install_btn = ttk.Button(row4, text="安装放大引擎", command=self._install_engine)
-        self._ffmpeg_btn = ttk.Button(row4, text="安装 ffmpeg", command=self._install_ffmpeg)
-
-        run_outer, run_fr = app._make_section(root, "放大", export=True)
-        run_outer.pack(fill=tk.BOTH, expand=True, **pad)
-        brow = ttk.Frame(run_fr, style="Card.TFrame")
-        brow.pack(fill=tk.X, pady=(0, 6))
-        self._start_btn = ttk.Button(brow, text="开始放大", command=self._start, style="Primary.TButton")
-        self._start_btn.pack(side=tk.LEFT, padx=(0, 6))
-        self._cancel_btn = ttk.Button(brow, text="取消", command=self._cancel, state=tk.DISABLED)
-        self._cancel_btn.pack(side=tk.LEFT, padx=4)
-        self._make_progress(run_fr)
-        self._make_log(run_fr)
-
-    def _set_busy(self, busy: bool) -> None:
-        self._busy = busy
-        self._start_btn.configure(state=tk.DISABLED if busy else tk.NORMAL)
-        self._cancel_btn.configure(state=tk.NORMAL if busy else tk.DISABLED)
-        st = tk.DISABLED if busy else tk.NORMAL
-        self._install_btn.configure(state=st)
-        self._ffmpeg_btn.configure(state=st)
-
-    def _refresh_file_list(self) -> None:
-        self.file_list.delete(0, tk.END)
-        for p in self._files:
-            self.file_list.insert(tk.END, str(p))
-
-    def _add_paths(self, paths: Sequence[Path]) -> None:
-        existing = {str(p).lower() for p in self._files}
-        added = 0
-        for p in paths:
-            if not p.is_file() or not self._vu.is_video_file(p):
-                continue
-            key = str(p).lower()
-            if key in existing:
-                continue
-            self._files.append(p)
-            existing.add(key)
-            added += 1
-        self._refresh_file_list()
-        if added:
-            self._log(f"已添加 {added} 个视频")
-
-    def _add_files(self) -> None:
-        vu = self._vu
-        patterns = " ".join(f"*{ext}" for ext in vu.VIDEO_EXTS)
-        chosen = filedialog.askopenfilenames(
-            title="选择要放大的视频",
-            filetypes=[("视频", patterns), ("所有文件", "*.*")],
-            parent=self,
-        )
-        if chosen:
-            self._add_paths([Path(p) for p in chosen])
-
-    def _add_folder(self) -> None:
-        chosen = filedialog.askdirectory(title="选择包含视频的文件夹", parent=self)
-        if not chosen:
-            return
-        root = Path(chosen)
-        found = []
-        try:
-            for p in sorted(root.iterdir()):
-                if p.is_file() and self._vu.is_video_file(p):
-                    found.append(p)
-        except OSError as e:
-            messagebox.showerror("读取失败", str(e), parent=self)
-            return
-        if not found:
-            messagebox.showinfo("提示", "这个文件夹里没有常见视频文件。", parent=self)
-            return
-        self._add_paths(found)
-
-    def _remove_selected(self) -> None:
-        sel = list(self.file_list.curselection())
-        if not sel:
-            return
-        for i in reversed(sel):
-            if 0 <= i < len(self._files):
-                del self._files[i]
-        self._refresh_file_list()
-
-    def _clear_files(self) -> None:
-        self._files.clear()
-        self._refresh_file_list()
-
-    def _on_beside_toggle(self) -> None:
-        self._sync_out_dir_state()
-        if self.beside_src_var.get():
-            set_video_upscale_out_dir_config(None)
-        else:
-            raw = (self.out_dir_var.get() or "").strip()
-            if raw:
-                set_video_upscale_out_dir_config(raw)
-
-    def _sync_out_dir_state(self) -> None:
-        beside = bool(self.beside_src_var.get())
-        st = tk.DISABLED if beside else tk.NORMAL
-        self._out_entry.configure(state=st)
-        self._choose_dir_btn.configure(state=st)
-
-    def _current_out_dir(self) -> Optional[Path]:
-        if self.beside_src_var.get():
-            return None
-        raw = (self.out_dir_var.get() or "").strip()
-        return Path(raw).expanduser() if raw else None
-
-    def _choose_dir(self) -> None:
-        cur = self._current_out_dir()
-        chosen = filedialog.askdirectory(
-            title="选择放大后的保存文件夹",
-            initialdir=str(cur) if cur and cur.exists() else str(Path.home()),
-            parent=self,
-        )
-        if not chosen:
-            return
-        self.beside_src_var.set(False)
-        self.out_dir_var.set(chosen)
-        self._sync_out_dir_state()
-        set_video_upscale_out_dir_config(chosen)
-
-    def _open_dir(self) -> None:
-        d = self._current_out_dir()
-        if d is None:
-            if self._files:
-                d = self._files[0].parent
-            else:
-                messagebox.showinfo("打开文件夹", "输出在源文件同目录。请先添加一个视频。", parent=self)
-                return
-        try:
-            d.mkdir(parents=True, exist_ok=True)
-            open_folder_in_explorer(d)
-        except Exception as e:
-            messagebox.showerror("打开失败", str(e), parent=self)
-
-    def _on_target_change(self, _evt=None) -> None:
-        label = self._target_combo.get()
-        key = next((k for k, lab in self.TARGET_LABELS if lab == label), "2K")
-        self.target_var.set(set_video_upscale_target_config(key))
-
-    def _on_model_change(self, _evt=None) -> None:
-        raw = self._model_combo.get()
-        key = raw.split(" — ", 1)[0].strip()
-        self.model_var.set(set_video_upscale_model_config(key))
-        self._sync_denoise_state()
-
-    def _on_encoder_change(self, _evt=None) -> None:
-        label = self._encoder_combo.get()
-        key = next((k for k, lab in self.ENCODER_LABELS if lab == label), self._vu.DEFAULT_ENCODER)
-        self.encoder_var.set(set_video_upscale_encoder_config(key))
-
-    def _on_denoise_change(self) -> None:
-        v = set_video_upscale_denoise_config(float(self.denoise_var.get()))
-        self.denoise_label_var.set(f"{v:.2f}")
-
-    def _sync_denoise_state(self) -> None:
-        vu = self._vu
-        info = vu.MODEL_INFO.get(self.model_var.get()) or {}
-        enabled = bool(info.get("denoise"))
-        self._denoise_scale.configure(state=tk.NORMAL if enabled else tk.DISABLED)
-        if enabled:
-            self.denoise_label_var.set(f"{float(self.denoise_var.get()):.2f}")
-        else:
-            self.denoise_label_var.set("不适用")
-
-    def _probe_tools_async(self) -> None:
-        vu = self._vu
-
-        def worker() -> None:
-            try:
-                info = vu.probe_tools()
-            except Exception as e:  # pragma: no cover
-                info = {"error": str(e), "realesrgan": None, "ffmpeg": None}
-            self._emit(("tools", info))
-
-        threading.Thread(target=worker, daemon=True, name="upscale-probe").start()
-
-    def _apply_tools(self, info: dict) -> None:
-        self._tools = info or {}
-        exe = info.get("realesrgan")
-        ffmpeg = info.get("ffmpeg")
-        parts = []
-        if exe:
-            parts.append(f"引擎 {Path(str(exe)).name}")
-            models = info.get("models") or []
-            if "realesr-general-x4v3" in models:
-                parts.append("已含通用模型")
-            if info.get("supports_dn"):
-                parts.append("支持 -dn")
-            self._install_btn.pack_forget()
-        else:
-            parts.append("未找到放大引擎")
-            if not self._install_btn.winfo_manager():
-                self._install_btn.pack(side=tk.RIGHT, padx=2)
-        if ffmpeg:
-            enc = info.get("encoder") or ""
-            parts.append(f"ffmpeg 可用（默认编码 {enc or 'libx264'}）")
-            self._ffmpeg_btn.pack_forget()
-        else:
-            parts.append("未找到 ffmpeg")
-            if not self._ffmpeg_btn.winfo_manager():
-                self._ffmpeg_btn.pack(side=tk.RIGHT, padx=2)
-        self.tool_var.set("；".join(parts))
-        if not exe:
-            self._log("未找到放大引擎。点「安装放大引擎」会下载官方 Real-ESRGAN ncnn-vulkan（放到工具目录 tools/，无需 CUDA）。")
-            if not self._busy and not self._asked_install:
-                self._asked_install = True
-                if messagebox.askyesno(
-                    "未找到放大引擎",
-                    "没有找到 Real-ESRGAN ncnn-vulkan。\n现在下载并安装到工具目录 tools/ 吗？",
-                    parent=self,
-                ):
-                    self._install_engine()
-        elif not ffmpeg:
-            self._log("未找到 ffmpeg。放大需要 ffmpeg 抽帧/编码。安装方法：winget install Gyan.FFmpeg")
-
-    def _install_engine(self) -> None:
-        if self._busy:
-            return
-        vu = self._vu
-        self._set_busy(True)
-        self._install_cancel.clear()
-        self.progress_text_var.set("正在安装放大引擎…")
-        self._log("开始下载官方 Windows ncnn-vulkan 发行包…")
-
-        def worker() -> None:
-            try:
-                vu.install_engine(
-                    on_log=lambda line: self._emit(("log", line)),
-                    cancel_event=self._install_cancel,
-                )
-                rc = 0
-            except Exception as e:
-                self._emit(("log", f"安装失败：{e}"))
-                rc = -1
-            self._emit(("install_done", rc, "engine"))
-
-        threading.Thread(target=worker, daemon=True, name="upscale-install").start()
-
-    def _install_ffmpeg(self) -> None:
-        if self._busy:
-            return
-        import video_dl
-
-        hint = video_dl.FFMPEG_INSTALL_HINT
-        if not messagebox.askyesno(
-            "安装 ffmpeg",
-            f"将执行：\n{hint}\n\n需要联网，装好后会自动重新检测。继续吗？",
-            parent=self,
-        ):
-            return
-        cmd = [
-            "winget",
-            "install",
-            "--accept-package-agreements",
-            "--accept-source-agreements",
-            "Gyan.FFmpeg",
-        ]
-        self._set_busy(True)
-        self._install_cancel.clear()
-        self.progress_text_var.set("正在安装 ffmpeg…")
-        self._log("> " + subprocess.list2cmdline(cmd))
-
-        def worker() -> None:
-            try:
-                rc = video_dl.stream_command(
-                    cmd, lambda line: self._emit(("log", line)), self._install_cancel
-                )
-            except Exception as e:
-                self._emit(("log", f"winget 失败：{e}"))
-                rc = -1
-            self._emit(("install_done", rc, "ffmpeg"))
-
-        threading.Thread(target=worker, daemon=True, name="upscale-ffmpeg").start()
-
-    def _start(self) -> None:
-        if self._busy:
-            return
-        vu = self._vu
-        if not self._files:
-            messagebox.showwarning("提示", "请先添加要放大的视频文件。", parent=self)
-            return
-        exe = self._tools.get("realesrgan")
-        ffmpeg = self._tools.get("ffmpeg")
-        ffprobe = self._tools.get("ffprobe")
-        if not exe:
-            if messagebox.askyesno("未找到放大引擎", "没有找到放大引擎，现在安装吗？", parent=self):
-                self._install_engine()
-            return
-        if not ffmpeg or not ffprobe:
-            messagebox.showwarning(
-                "未找到 ffmpeg",
-                "放大需要 ffmpeg / ffprobe 抽帧和编码。\n可点「安装 ffmpeg」或先执行 winget install Gyan.FFmpeg。",
-                parent=self,
-            )
-            return
-        out_dir = self._current_out_dir()
-        if out_dir is not None:
-            try:
-                out_dir.mkdir(parents=True, exist_ok=True)
-            except OSError as e:
-                messagebox.showerror("目录错误", f"无法创建保存目录：{e}", parent=self)
-                return
-            set_video_upscale_out_dir_config(out_dir)
-        else:
-            set_video_upscale_out_dir_config(None)
-        target = set_video_upscale_target_config(self.target_var.get())
-        model = set_video_upscale_model_config(self.model_var.get())
-        denoise = set_video_upscale_denoise_config(float(self.denoise_var.get()))
-        encoder = set_video_upscale_encoder_config(self.encoder_var.get())
-
-        self._runner = vu.UpscaleRunner(
-            self._files,
-            exe=exe,
-            ffmpeg=ffmpeg,
-            ffprobe=ffprobe,
-            out_dir=out_dir,
-            target=target,
-            model=model,
-            denoise=denoise,
-            encoder=encoder,
-            encoders=self._tools.get("encoders") or [],
-            supports_dn=bool(self._tools.get("supports_dn")),
-            models_dir=self._tools.get("models_dir"),
-            on_event=self._emit,
-        )
-        self.progress_var.set(0.0)
-        self.progress_text_var.set(f"准备放大 {len(self._files)} 个视频…")
-        self._set_busy(True)
-        where = str(out_dir) if out_dir else "源文件同目录"
-        self._log(f"开始放大 {len(self._files)} 个视频 → {where}（{target}，{model}）")
-        runner = self._runner
-
-        def worker() -> None:
-            try:
-                runner.run()
-            except Exception as e:
-                self._emit(("log", f"放大出错：{e}"))
-                self._emit(("finished", 0, len(self._files), runner.cancelled))
-
-        threading.Thread(target=worker, daemon=True, name="video-upscale").start()
-        self.app._set_status(f"视频放大中（{len(self._files)} 个文件）…")
-
-    def _cancel(self) -> None:
-        if not self._busy:
-            return
-        self.progress_text_var.set("正在取消…")
-        self._install_cancel.set()
-        runner = self._runner
-        if runner is not None:
-            threading.Thread(target=runner.cancel, daemon=True, name="upscale-cancel").start()
-
-    def _handle_event(self, ev: tuple) -> None:
-        kind = ev[0]
-        if kind == "log":
-            self._log(str(ev[1]))
-        elif kind == "tools":
-            self._apply_tools(ev[1])
-        elif kind == "start":
-            _, idx, n, path = ev
-            self.progress_var.set(0.0)
-            self.progress_text_var.set(f"[{idx}/{n}] {Path(str(path)).name}")
-            self._log(f"—— [{idx}/{n}] {path}")
-        elif kind == "progress":
-            _, idx, n, info = ev
-            self.progress_var.set(float(info.get("percent") or 0.0))
-            self.progress_text_var.set(f"[{idx}/{n}] {self._vu.format_progress(info)}")
-        elif kind == "item_done":
-            _, idx, n, path, rc, out_path = ev
-            if rc == 0:
-                self.progress_var.set(100.0)
-                self._log(f"✓ [{idx}/{n}] 完成 → {out_path}")
-            elif self._runner is not None and self._runner.cancelled:
-                self._log(f"✗ [{idx}/{n}] 已取消")
-            else:
-                self._log(f"✗ [{idx}/{n}] 失败（退出码 {rc}）")
-        elif kind == "finished":
-            _, ok, failed, cancelled = ev
-            self._runner = None
-            self._set_busy(False)
-            if cancelled:
-                msg = f"已取消。成功 {ok} 个，未完成 {failed} 个。"
-            else:
-                msg = f"放大结束：成功 {ok} 个，失败 {failed} 个。"
-            self.progress_text_var.set(msg)
-            self._log(msg)
-            self.app._set_status(f"视频{msg}")
-        elif kind == "install_done":
-            _, rc, what = ev
-            self._set_busy(False)
-            label = "放大引擎" if what == "engine" else "ffmpeg"
-            if rc == 0:
-                self.progress_text_var.set(f"{label}安装完成")
-                self._log(f"{label}安装完成，重新检测…")
-            else:
-                self.progress_text_var.set(f"{label}安装失败（{rc}）")
-                self._log(f"{label}安装失败（退出码 {rc}）")
-            self.tool_var.set("正在检测放大引擎 / ffmpeg…")
-            self._probe_tools_async()
-
-    def _cancel_jobs(self) -> None:
-        self._install_cancel.set()
-        runner = self._runner
-        if runner is not None:
-            threading.Thread(target=runner.cancel, daemon=True, name="upscale-cancel").start()
-
-
-VideoUpscaleDialog = VideoUpscalePanel
 
 
 class VideoTranslatePanel(ToolPanel):
@@ -3876,7 +3730,7 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
 
     def __init__(self) -> None:
         super().__init__()
-        self.title("PDF 工具箱 — 图片转 PDF · OCR 翻译 · 视频 / 图集下载 · 视频放大 · 视频翻译")
+        self.title("PDF 工具箱 — 图片转 PDF · OCR 翻译 · 视频 / 图集下载 · 视频压缩 · 视频翻译")
         self._theme_key = get_ui_theme_config()
         self._font_size = UI_FONT_SIZES.get(get_ui_font_size_config(), 10)
         self._apply_palette(self._theme_key)
@@ -4234,7 +4088,7 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
         ttk.Label(top, text="PDF 工具箱", style="AppTitle.TLabel").pack(side=tk.LEFT)
         ttk.Label(
             top,
-            text="图片转 PDF · OCR 翻译 · 视频下载 · 图集下载 · 视频放大 · 视频翻译 · 小说朗读",
+            text="图片转 PDF · OCR 翻译 · 视频下载 · 图集下载 · 视频压缩 · 视频翻译 · 小说朗读",
             style="AppSub.TLabel",
         ).pack(side=tk.LEFT, padx=(12, 0), pady=(4, 0))
         ttk.Button(top, text="⚙ 设定", style="Topbar.TButton", command=self.open_settings).pack(side=tk.RIGHT)
@@ -4495,7 +4349,7 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._cancel_btns.append(cancel)
 
     # ---------------------------------------------------------- tabs: plumbing
-    PANEL_CLASSES = {"video": "VideoDownloadPanel", "gallery": "GalleryDownloadPanel", "upscale": "VideoUpscalePanel", "translate": "VideoTranslatePanel", "tts": "NovelTtsPanel"}
+    PANEL_CLASSES = {"video": "VideoDownloadPanel", "gallery": "GalleryDownloadPanel", "compress": "VideoCompressPanel", "translate": "VideoTranslatePanel", "tts": "NovelTtsPanel"}
 
     def _current_tab_key(self) -> str:
         nb = self._notebook
@@ -4554,7 +4408,7 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
             return None
         panel.pack(fill=tk.BOTH, expand=True)
         self._panels[key] = panel
-        if key in ("video", "upscale", "translate", "tts"):
+        if key in ("video", "compress", "translate", "tts"):
             self._register_extra_drop_targets(panel.drop_targets())
         return panel
 
@@ -4641,7 +4495,7 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
             if not messagebox.askyesno(
                 "仍有任务在运行",
                 "以下任务还没完成：\n\n" + "\n".join(f"• {j}" for j in jobs)
-                + "\n\n退出会取消这些任务（视频放大 / 小说朗读下次可从已完成的分段继续）。确定退出吗？",
+                + "\n\n退出会取消这些任务（视频压缩 / 小说朗读下次可从已完成的分段继续）。确定退出吗？",
                 parent=self,
             ):
                 return
@@ -5385,13 +5239,13 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
     def route_dropped_paths(self, dropped) -> str:
         """Send a drop to the right tab. Returns the tab key that handled it.
 
-        「视频放大」tab → video files / folders go to the upscale list.
+        「视频压缩」tab → video files / folders go to the compress list.
         「视频翻译」tab → video files / folders go to the translate list.
         「视频下载」tab → .ts files / folders of .ts go to the TS converter;
-        other video files still open「视频放大」(unchanged).
+        other video files still open「视频压缩」(unchanged).
         「小说朗读」tab → .txt files stay here and are imported.
         「图片转 PDF」/「OCR 翻译」→ image / PDF list (unchanged behaviour).
-        Other tabs: drops made only of videos open「视频放大」, anything else
+        Other tabs: drops made only of videos open「视频压缩」, anything else
         switches to「图片转 PDF」.
         """
         key = self._current_tab_key()
@@ -5402,9 +5256,9 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
             except Exception:
                 continue
         try:
-            import video_upscale as _vu
+            import video_compress as _vc
 
-            is_video = _vu.is_video_file
+            is_video = _vc.is_video_file
         except Exception:
             is_video = lambda p: False  # noqa: E731
         only_videos = bool(paths) and all(p.is_file() and is_video(p) for p in paths)
@@ -5447,16 +5301,16 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
                         else "拖放的内容里没有 .ts 文件。"
                     )
                 return "video"
-        if key == "upscale" or (key in ("video", "gallery") and only_videos):
-            if key != "upscale":
-                self.select_tab("upscale")
-            panel = self._ensure_panel("upscale")
+        if key == "compress" or (key in ("video", "gallery") and only_videos):
+            if key != "compress":
+                self.select_tab("compress")
+            panel = self._ensure_panel("compress")
             if panel is not None:
                 n = panel.add_dropped(paths)
                 self._set_status(
-                    f"拖放到「视频放大」：加入 {n} 个视频。" if n else "拖放的内容里没有常见视频文件。"
+                    f"拖放到「视频压缩」：加入 {n} 个视频。" if n else "拖放的内容里没有常见视频文件。"
                 )
-            return "upscale"
+            return "compress"
         if key not in ("pdf", "ocr"):
             self.select_tab("pdf")
             key = "pdf"
@@ -5464,7 +5318,7 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
         return key
 
     def _register_extra_drop_targets(self, widgets) -> None:
-        """Register late-built widgets (e.g. 视频放大 file list) with tkdnd when it is active."""
+        """Register late-built widgets (e.g. 视频压缩 file list) with tkdnd when it is active."""
         on_drop = self._tkdnd_on_drop
         if on_drop is None:
             return  # native WM_DROPFILES hook on the toplevel already covers children
@@ -6375,9 +6229,9 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
         """切换到「图集下载」标签页。"""
         self.select_tab("gallery")
 
-    def open_video_upscale(self) -> None:
-        """切换到「视频放大」标签页。"""
-        self.select_tab("upscale")
+    def open_video_compress(self) -> None:
+        """切换到「视频压缩」标签页。"""
+        self.select_tab("compress")
 
     def open_video_translate(self) -> None:
         """切换到「视频翻译」标签页。"""

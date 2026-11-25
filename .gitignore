@@ -39,9 +39,9 @@ cookies/
 browser_profile/
 browser_profile_edge/
 
-# Real-ESRGAN ncnn-vulkan engine (downloaded by the upscale dialog)
+# Local tool binaries / leftover models (not used by the app; do not commit)
 tools/
 
-# Per-video upscale work dirs (resume); removed on success
+# Leftover per-video upscale work dirs from the removed Real-ESRGAN tab
 .upscale_work_*/
 **/.upscale_work_*/

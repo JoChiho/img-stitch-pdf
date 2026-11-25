@@ -131,7 +131,7 @@ def find_videocaptioner(which: Optional[Callable[[str], Optional[str]]] = None) 
 
 
 def find_ffmpeg() -> Optional[str]:
-    """Reuse the ffmpeg locator already used by 视频下载 / 视频放大."""
+    """Reuse the ffmpeg locator already used by 视频下载 / 视频压缩."""
     import video_dl as _vd
 
     return _vd.find_ffmpeg()

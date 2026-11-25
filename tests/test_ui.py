@@ -52,8 +52,11 @@ def test_clamp_geometry_keeps_window_on_screen():
 
 def test_ui_tab_and_window_config_roundtrip(cfg):
     assert main.get_ui_last_tab_config() == "pdf"
-    assert main.set_ui_last_tab_config("upscale") == "upscale"
-    assert main.get_ui_last_tab_config() == "upscale"
+    assert main.set_ui_last_tab_config("compress") == "compress"
+    assert main.get_ui_last_tab_config() == "compress"
+    # legacy tab key from older config.json
+    main.save_config({**main.load_config(), "ui_last_tab": "upscale"})
+    assert main.get_ui_last_tab_config() == "compress"
     assert main.set_ui_last_tab_config("nope") == "pdf"
     assert main.get_ui_window_config() == (None, False)
     main.set_ui_window_config("1200x800+5+6", zoomed=False)
@@ -67,20 +70,27 @@ def test_ui_tab_and_window_config_roundtrip(cfg):
     assert main.get_include_subfolders_config() is False
 
 
-def test_video_upscale_encoder_config_default_and_aliases(cfg):
-    assert main.get_video_upscale_encoder_config() == "h264"
-    assert main.set_video_upscale_encoder_config("hevc") == "hevc"
-    assert main.get_video_upscale_encoder_config() == "hevc"
-    # old stored values / concrete encoder names are normalized
-    assert main.set_video_upscale_encoder_config("hevc_nvenc") == "hevc"
-    assert main.set_video_upscale_encoder_config("libx264") == "h264"
-    assert main.set_video_upscale_encoder_config("auto") == "h264"
-    assert main.set_video_upscale_encoder_config("nope") == "h264"
-    assert main.get_video_upscale_encoder_config() == "h264"
-    labels = dict(main.VideoUpscalePanel.ENCODER_LABELS)
-    assert labels["h264"] == "H.264（兼容最好，Drive/手机可在线播）"
-    assert labels["hevc"] == "H.265/HEVC（体积更小）"
-    assert list(labels) == ["h264", "hevc"]
+def test_video_compress_config_defaults_and_aliases(cfg):
+    assert main.get_video_compress_encoder_config() == "hevc"
+    assert main.set_video_compress_encoder_config("av1_nvenc") == "av1"
+    assert main.get_video_compress_encoder_config() == "av1"
+    assert main.set_video_compress_encoder_config("hevc_nvenc") == "hevc"
+    assert main.set_video_compress_encoder_config("nope") == "hevc"
+    assert main.get_video_compress_quality_config() == "high"
+    assert main.set_video_compress_quality_config("均衡") == "balanced"
+    assert main.get_video_compress_quality_config() == "balanced"
+    assert main.set_video_compress_cq_config(18) == 18
+    assert main.get_video_compress_cq_config() == 18
+    assert main.set_video_compress_cq_config(99) == 51
+    assert main.get_video_compress_delete_source_config() is False
+    assert main.set_video_compress_delete_source_config(True) is True
+    assert main.get_video_compress_delete_source_config() is True
+    assert main.get_video_compress_skip_if_not_smaller_config() is True
+    assert main.set_video_compress_skip_if_not_smaller_config(False) is False
+    labels = dict(main.VideoCompressPanel.ENCODER_LABELS)
+    assert labels["hevc"] == "H.265（兼容较好，推荐）"
+    assert labels["av1"] == "AV1（体积更小，部分老设备可能无法播放）"
+    assert list(labels) == ["hevc", "av1"]
 
 
 def test_ui_theme_and_font_config(cfg):
@@ -114,9 +124,9 @@ def test_video_translate_config_defaults_and_roundtrip(cfg):
 
 
 def test_tab_keys_and_titles():
-    assert main.UI_TAB_KEYS == ("pdf", "ocr", "video", "gallery", "upscale", "translate", "tts")
+    assert main.UI_TAB_KEYS == ("pdf", "ocr", "video", "gallery", "compress", "translate", "tts")
     assert [main.UI_TAB_TITLES[k] for k in main.UI_TAB_KEYS] == [
-        "图片转 PDF", "OCR 翻译", "视频下载", "图集下载", "视频放大", "视频翻译", "小说朗读",
+        "图片转 PDF", "OCR 翻译", "视频下载", "图集下载", "视频压缩", "视频翻译", "小说朗读",
     ]
 
 
@@ -125,10 +135,10 @@ def test_dialog_names_are_kept_as_aliases():
         pytest.skip("no tkinter")
     assert main.VideoDownloadDialog is main.VideoDownloadPanel
     assert main.GalleryDownloadDialog is main.GalleryDownloadPanel
-    assert main.VideoUpscaleDialog is main.VideoUpscalePanel
+    assert main.VideoCompressDialog is main.VideoCompressPanel
     assert main.VideoTranslateDialog is main.VideoTranslatePanel
     assert main.NovelTtsDialog is main.NovelTtsPanel
-    for cls in (main.VideoDownloadPanel, main.GalleryDownloadPanel, main.VideoUpscalePanel, main.VideoTranslatePanel, main.NovelTtsPanel):
+    for cls in (main.VideoDownloadPanel, main.GalleryDownloadPanel, main.VideoCompressPanel, main.VideoTranslatePanel, main.NovelTtsPanel):
         assert issubclass(cls, main.ToolPanel)
 
 
@@ -198,7 +208,7 @@ def test_app_builds_every_tab_and_routes_drops(cfg, monkeypatch):
             app.update()
             assert app._current_tab_key() == key
             assert main.get_ui_last_tab_config() == key
-        assert set(app._panels) == {"video", "gallery", "upscale", "translate", "tts"}
+        assert set(app._panels) == {"video", "gallery", "compress", "translate", "tts"}
         for panel in app._panels.values():
             assert panel.winfo_exists()
             assert panel.is_busy() is False
@@ -213,14 +223,14 @@ def test_app_builds_every_tab_and_routes_drops(cfg, monkeypatch):
 
         Image.new("RGB", (8, 8)).save(img)
 
-        # video dropped on 视频下载 → goes to 视频放大
+        # video dropped on 视频下载 → goes to 视频压缩
         app.select_tab("video")
-        assert app.route_dropped_paths([str(vid)]) == "upscale"
-        assert app._current_tab_key() == "upscale"
-        assert app._panels["upscale"]._files == [vid]
-        # folder dropped on 视频放大 → its videos are added (no duplicates)
-        assert app.route_dropped_paths([str(cfg)]) == "upscale"
-        assert app._panels["upscale"]._files == [vid]
+        assert app.route_dropped_paths([str(vid)]) == "compress"
+        assert app._current_tab_key() == "compress"
+        assert app._panels["compress"]._files == [vid]
+        # folder dropped on 视频压缩 → its videos are added (no duplicates)
+        assert app.route_dropped_paths([str(cfg)]) == "compress"
+        assert app._panels["compress"]._files == [vid]
         # image dropped on 图集下载 → switches to 图片转 PDF list
         app.select_tab("gallery")
         assert app.route_dropped_paths([str(img)]) == "pdf"
@@ -249,7 +259,7 @@ def test_app_builds_every_tab_and_routes_drops(cfg, monkeypatch):
         assert app._current_tab_key() == "translate"
         assert app._panels["translate"]._files == [vid]
 
-        # .ts dropped on 视频下载 stays on that tab (TS 转 MP4), not 视频放大
+        # .ts dropped on 视频下载 stays on that tab (TS 转 MP4), not 视频压缩
         app.select_tab("video")
         ts = cfg / "seg.ts"
         ts.write_bytes(b"x")
@@ -265,12 +275,12 @@ def test_app_builds_every_tab_and_routes_drops(cfg, monkeypatch):
         assert app._panels["video"]._ts_files == [ts, ts2]
 
         # busy panel shows in the status bar + tab title
-        up = app._panels["upscale"]
+        up = app._panels["compress"]
         up._busy = True
         up.progress_text_var.set("[1/1] 37%")
-        assert any("视频放大" in j for j in app._running_jobs())
+        assert any("视频压缩" in j for j in app._running_jobs())
         app._refresh_jobs_indicator()
-        assert "●" in app._notebook.tab(app._tab_frames["upscale"], "text")
+        assert "●" in app._notebook.tab(app._tab_frames["compress"], "text")
         up._busy = False
 
         app.open_settings()
