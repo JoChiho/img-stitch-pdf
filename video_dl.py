@@ -43,7 +43,12 @@ DENO_MISSING_TIP = (
 )
 AGE_VERIFY_TIP = (
     "提示：该视频有年龄限制，YouTube 要求账号年龄验证。账号需在 YouTube 完成年龄验证，"
-    "或 Cookies 未登录/已失效；建议用无痕窗口登录后导出并关闭窗口（YouTube 会轮换已打开标签页的 Cookies）。"
+    "或 Cookies 未登录/已失效：在「Cookies 管理」点「打开 Edge 登录…」，确认已登录后关闭该窗口，再点「导出 Cookies」"
+    "（YouTube 会轮换已打开标签页的 Cookies，所以导出前要先关窗口）。"
+)
+COOKIES_ROTATED_TIP = (
+    "提示：YouTube Cookies 已失效（被浏览器轮换）。请在「Cookies 管理」：①站点选 YouTube 点「打开 Edge 登录…」；"
+    "②确认已登录后直接关闭该 Edge 窗口；③点「导出 Cookies」（会自动检测），然后重新下载。"
 )
 N_CHALLENGE_TIP = (
     "提示：YouTube JS 挑战（n challenge）求解失败。请先点「更新 yt-dlp」，并确认已安装 deno"
@@ -55,8 +60,8 @@ PO_TOKEN_TIP = (
     "若全部失败，请更新 yt-dlp 并重新导出 YouTube Cookies。"
 )
 BOT_CHECK_TIP = (
-    "提示：YouTube 要求“登录以确认不是机器人”。请用无痕窗口登录 YouTube，导出 cookies.txt 后关闭窗口，"
-    "再在「Cookies 文件」导入 youtube.com 的 Cookies。"
+    "提示：YouTube 要求“登录以确认不是机器人”。请在「Cookies 管理」点「打开 Edge 登录…」登录 YouTube，"
+    "关闭该窗口后点「导出 Cookies」（或「导入…」浏览器扩展导出的 youtube.com cookies.txt）。"
 )
 NETSCAPE_HEADER = "# Netscape HTTP Cookie File"
 HTTPONLY_PREFIX = "#HttpOnly_"
@@ -657,6 +662,8 @@ def output_hint(line: str, *, has_cookies: bool) -> Optional[str]:
         return CHROME_COOKIE_DB_TIP
     if "Failed to decrypt with DPAPI" in line:
         return BROWSER_DECRYPT_TIP
+    if "cookies are no longer valid" in line:
+        return COOKIES_ROTATED_TIP
     if "No video could be found" in line and not has_cookies:
         return COOKIES_NEED_LOGIN_TIP
     if "age-restricted" in line and "age-verification" in line:

@@ -235,8 +235,74 @@ def test_export_headless_mocked(tmp_path):
     res = cg.export_cookies(cg.SITES["x"], tmp_path, profile=prof, settle=0, query=lambda: [],
                             session_factory=FakeSession)
     assert res.path == tmp_path / "x.com.txt" and res.logged_in is True
-    assert calls["start"] == ("https://x.com/login", True) and calls["closed"]
+    assert calls["start"] == ("https://x.com/robots.txt", True) and calls["closed"]
 
 
 def cg_c(domain, name):
     return _c(domain, name)
+
+
+# ---------------------------------------------------------------- export url / verify
+def test_youtube_export_uses_robots_txt():
+    assert cg.SITES["youtube"].export_url == "https://www.youtube.com/robots.txt"
+    assert cg.SITES["youtube"].login_url == "https://www.youtube.com/"
+    other = cg.resolve_site("https://example.org/a")
+    assert other.export_url == other.login_url
+
+
+def test_export_opens_export_url(tmp_path):
+    prof = tmp_path / "prof"
+    prof.mkdir()
+    seen = {}
+
+    class S:
+        def __init__(self, *a):
+            self.proc = None
+
+        def start(self, url, headless=False):
+            seen["url"], seen["headless"] = url, headless
+
+        def export(self, spec, store_dir, close=True, allow_anonymous=False):
+            return cg.ExportResult(spec.key, tmp_path / "x.txt", 1, True)
+
+        def close(self):
+            pass
+
+    cg.export_cookies(cg.SITES["youtube"], tmp_path, profile=prof, settle=0, query=lambda: [],
+                      session_factory=S)
+    assert seen == {"url": "https://www.youtube.com/robots.txt", "headless": True}
+
+
+def test_classify_verify_output():
+    ok = cg.classify_verify_output(0, "[debug] [youtube] Found YouTube account cookies\nHEIGHT=1080\n")
+    assert ok.ok and ok.logged_in and ok.height == 1080 and "1080p" in ok.message
+    low = cg.classify_verify_output(0, "Found YouTube account cookies\nHEIGHT=360")
+    assert low.ok and "360p" in low.message
+    anon = cg.classify_verify_output(0, "HEIGHT=1080")
+    assert not anon.ok and anon.logged_in is False and "打开 Edge 登录" in anon.message
+    rot = cg.classify_verify_output(0, "Found YouTube account cookies\nWARNING: The provided YouTube account "
+                                       "cookies are no longer valid.\nHEIGHT=360")
+    assert not rot.ok and "已失效" in rot.message
+    age = cg.classify_verify_output(1, "ERROR: [youtube] x: Sign in to confirm your age.")
+    assert not age.ok and age.logged_in is False
+    fmt = cg.classify_verify_output(1, "Found YouTube account cookies\nERROR: Requested format is not available")
+    assert not fmt.ok and "格式" in fmt.message
+    other = cg.classify_verify_output(2, "ERROR: boom")
+    assert not other.ok and "boom" in other.message
+
+
+def test_verify_youtube_cookies_uses_temp_copy(tmp_path):
+    src = tmp_path / "youtube.com.txt"
+    src.write_text("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tLOGIN_INFO\tv\n", encoding="utf-8")
+    seen = {}
+
+    def run(cmd, timeout):
+        i = cmd.index("--cookies")
+        seen["cookies"] = Path(cmd[i + 1])
+        seen["exists"] = seen["cookies"].is_file()
+        return 0, "Found YouTube account cookies\nHEIGHT=1080"
+
+    r = cg.verify_youtube_cookies(src, run=run, base=["yt-dlp"])
+    assert r.ok and seen["exists"] and seen["cookies"] != src and not seen["cookies"].exists()
+    missing = cg.verify_youtube_cookies(tmp_path / "none.txt", run=run, base=["yt-dlp"])
+    assert not missing.ok and "打开 Edge 登录" in missing.message

@@ -1781,6 +1781,7 @@ class VideoDownloadPanel(ToolPanel):
         ttk.Button(rowg, text="打开 Edge 登录…", command=self._grab_login).pack(side=tk.LEFT, padx=2)
         ttk.Button(rowg, text="导出 Cookies", command=self._grab_export).pack(side=tk.LEFT, padx=2)
         ttk.Button(rowg, text="直接刷新", command=self._grab_refresh).pack(side=tk.LEFT, padx=2)
+        ttk.Button(rowg, text="检测", command=self._grab_verify).pack(side=tk.LEFT, padx=2)
         self._cookies = CookiesStoreFrame(ck_fr, app, log=self._log, hint=self._cookies_hint, height=3)
         self._cookies.pack(fill=tk.X)
 
@@ -2065,18 +2066,54 @@ class VideoDownloadPanel(ToolPanel):
     def _grab_export(self) -> None:
         def fn(cg, spec, log):
             log(f"导出 {spec.label} 的 Cookies（无界面读取专用 Edge 配置）…")
-            res = cg.export_cookies(spec, log=log)
-            log(res.summary())
+            res = self._grab_export_checked(cg, spec, log)
+            if res is not None:
+                log(res.summary())
+                self._grab_verify_after(cg, spec, log)
 
         self._grab_run("cookie-export", fn)
 
     def _grab_refresh(self) -> None:
         def fn(cg, spec, log):
             log(f"直接刷新 {spec.label} 的 Cookies（无界面启动专用 Edge）…")
-            res = cg.export_cookies(spec, log=log)
-            log(res.summary())
+            res = self._grab_export_checked(cg, spec, log)
+            if res is not None:
+                log(res.summary())
+                self._grab_verify_after(cg, spec, log)
 
         self._grab_run("cookie-refresh", fn)
+
+    @staticmethod
+    def _grab_verify_after(cg, spec, log):
+        if spec.key != "youtube.com":
+            return None
+        log("正在用 yt-dlp 检测 YouTube Cookies（年龄限制测试视频，约 10 秒）…")
+        v = cg.verify_youtube_cookies()
+        log(v.message)
+        return v
+
+    def _grab_export_checked(self, cg, spec, log):
+        """导出；YouTube 导出失败时检测现有文件，告诉用户是否真的需要重新登录。"""
+        try:
+            return cg.export_cookies(spec, log=log)
+        except cg.CookieGrabError as e:
+            if spec.key != "youtube.com":
+                raise
+            log(f"获取 Cookies 失败：{e}")
+            v = self._grab_verify_after(cg, spec, log)
+            if v is not None and v.ok:
+                log("→ 现有的 YouTube Cookies 文件仍然有效，可以照常下载，暂时不需要重新登录"
+                    "（专用 Edge 里的登录会被 Google 自动注销，这不影响已导出的文件；文件失效时下载/检测会提示）。")
+            return None
+
+    def _grab_verify(self) -> None:
+        def fn(cg, spec, log):
+            if spec.key != "youtube.com":
+                log("「检测」目前只支持 YouTube。")
+                return
+            self._grab_verify_after(cg, spec, log)
+
+        self._grab_run("cookie-verify", fn)
 
     def _open_dir(self) -> None:
         d = self._current_out_dir()

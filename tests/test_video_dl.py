@@ -788,7 +788,9 @@ def test_youtube_output_hints():
     h = video_dl.output_hint
     age = "[youtube] A8J2vHug9U0: This video is age-restricted and YouTube is requiring account age-verification; some formats may be missing"
     assert h(age, has_cookies=True) == video_dl.AGE_VERIFY_TIP
-    assert "无痕窗口" in video_dl.AGE_VERIFY_TIP and "年龄验证" in video_dl.AGE_VERIFY_TIP
+    assert "导出 Cookies" in video_dl.AGE_VERIFY_TIP and "年龄验证" in video_dl.AGE_VERIFY_TIP
+    rot = "WARNING: [youtube] The provided YouTube account cookies are no longer valid."
+    assert h(rot, has_cookies=True) == video_dl.COOKIES_ROTATED_TIP
     n = "WARNING: [youtube] X: n challenge solving failed: Some formats may be missing."
     assert h(n, has_cookies=True) == video_dl.N_CHALLENGE_TIP
     po = "WARNING: [youtube] X: web_creator client https formats require a GVS PO Token which was not provided."

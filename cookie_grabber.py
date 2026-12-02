@@ -39,12 +39,15 @@ class CookieGrabError(Exception):
 # ---------------------------------------------------------------- sites
 class SiteSpec:
     def __init__(self, key: str, login_url: str, domains: Sequence[str],
-                 auth_cookies: Sequence[str] = (), label: str = "") -> None:
+                 auth_cookies: Sequence[str] = (), label: str = "", export_url: str = "") -> None:
         self.key = key  # stored file name stem: cookies\<key>.txt
         self.login_url = login_url
         self.domains = tuple(domains)
         self.auth_cookies = tuple(auth_cookies)  # any present → logged in
         self.label = label or key
+        # 导出时无界面打开的页面。YouTube 页面脚本会在打开时轮换登录 Cookie（__Secure-*PSIDTS 等），
+        # 若导出后浏览器又轮换一次，刚导出的文件就会失效；robots.txt 不运行网站脚本（yt-dlp wiki 做法）。
+        self.export_url = export_url or login_url
 
 
 SITES: Dict[str, SiteSpec] = {
@@ -52,9 +55,11 @@ SITES: Dict[str, SiteSpec] = {
         "youtube.com", "https://www.youtube.com/",
         ("youtube.com", "google.com"),
         ("SAPISID", "__Secure-3PSID", "LOGIN_INFO"), "YouTube",
+        export_url="https://www.youtube.com/robots.txt",
     ),
     "x": SiteSpec(
         "x.com", "https://x.com/login", ("x.com", "twitter.com"), ("auth_token",), "X (Twitter)",
+        export_url="https://x.com/robots.txt",
     ),
 }
 
@@ -479,7 +484,8 @@ class BrowserSession:
                 self.close()
 
 
-LOGIN_HINT = "在弹出的 Edge 里登录（需要的话完成年龄验证），然后关闭该窗口，再点「导出 Cookies」。"
+LOGIN_HINT = ("在弹出的 Edge 里确认右上角已是你的账号（未登录就登录，需要的话完成年龄验证），"
+              "然后不要再打开其它视频，直接关闭该窗口，再点「导出 Cookies」。")
 
 
 def _query_edge_processes() -> List[Tuple[int, str]]:
@@ -553,7 +559,7 @@ def export_cookies(spec: SiteSpec, store_dir=None, profile=None, browser=None,
     if not prof.is_dir():
         raise CookieGrabError("还没有登录过：请先点「打开 Edge 登录…」。")
     s = (session_factory or BrowserSession)(prof, browser, log)
-    s.start(spec.login_url, headless=True)
+    s.start(spec.export_url, headless=True)
     pid = s.proc.pid if s.proc is not None else None
     try:
         time.sleep(settle)
@@ -580,3 +586,93 @@ def refresh_headless(spec: SiteSpec, store_dir=None, profile=None, browser=None,
                      allow_anonymous: bool = False) -> ExportResult:
     """兼容旧调用：等同 :func:`export_cookies`。"""
     return export_cookies(spec, store_dir, profile, browser, log, settle, allow_anonymous)
+
+
+# ---------------------------------------------------------------- 检测 YouTube Cookies（yt-dlp 实测）
+# 公开的年龄限制（18+）测试视频：未登录/未过年龄验证时拿不到格式，登录有效时 web_safari 给 1080p。
+YT_VERIFY_URL = "https://www.youtube.com/watch?v=HtVdAasjOgU"
+RELOGIN_STEPS = (
+    "请按顺序操作：①「视频下载」→「Cookies 管理」，站点选 YouTube，点「打开 Edge 登录…」；"
+    "② 在弹出的 Edge 窗口确认右上角是你的账号（未登录就登录；提示年龄验证就完成）；"
+    "③ 不要再点开其它视频，直接关闭这个 Edge 窗口；④ 回到工具点「导出 Cookies」（导出后会自动检测）。"
+)
+
+
+class VerifyResult:
+    def __init__(self, ok: bool, logged_in: Optional[bool], height: Optional[int], message: str) -> None:
+        self.ok, self.logged_in, self.height, self.message = ok, logged_in, height, message
+
+
+def classify_verify_output(rc: int, out: str) -> VerifyResult:
+    """yt-dlp ``-v --print HEIGHT=%(height)s`` 输出 → :class:`VerifyResult`（中文结论，不含 cookie 值）。"""
+    text = out or ""
+    logged = "Found YouTube account cookies" in text
+    height: Optional[int] = None
+    for line in text.splitlines():
+        s = line.strip()
+        if s.startswith("HEIGHT="):
+            try:
+                height = int(s[7:])
+            except ValueError:
+                pass
+    if "cookies are no longer valid" in text:
+        return VerifyResult(False, False, height,
+                            "✗ YouTube Cookies 已失效：YouTube 已在浏览器里轮换了登录 Cookie，旧文件不能再用。" + RELOGIN_STEPS)
+    if rc == 0 and height:
+        if not logged:
+            return VerifyResult(False, False, height,
+                                "✗ Cookies 文件里没有 YouTube 登录信息（未登录状态）。" + RELOGIN_STEPS)
+        if height >= 1080:
+            return VerifyResult(True, True, height,
+                                f"✓ YouTube Cookies 有效：已识别为登录状态，年龄限制测试视频可拿到 {height}p。")
+        return VerifyResult(True, True, height,
+                            f"△ YouTube Cookies 有效（已登录），但测试视频最高只拿到 {height}p。"
+                            "请先点「更新 yt-dlp」再检测；仍不行可重新导出 Cookies。")
+    if "not a bot" in text:
+        return VerifyResult(False, logged, None,
+                            "✗ YouTube 要求“登录以确认不是机器人”：Cookies 未登录或已失效。" + RELOGIN_STEPS)
+    if "age" in text and ("Sign in to confirm your age" in text or "age-restricted" in text
+                          or "age-verification" in text):
+        if logged:
+            return VerifyResult(False, True, None,
+                                "✗ 已登录，但该账号还没通过 YouTube 年龄验证（或 Cookies 已被轮换失效）。"
+                                "请在专用 Edge 里打开任一年龄限制视频完成验证后关闭窗口再导出。" + RELOGIN_STEPS)
+        return VerifyResult(False, False, None, "✗ Cookies 没有登录信息，年龄限制视频无法观看。" + RELOGIN_STEPS)
+    if "Requested format is not available" in text or "Only images are available" in text:
+        return VerifyResult(False, logged, None,
+                            "✗ 没有拿到任何视频格式（格式列表为空）。请先点「更新 yt-dlp」并确认已安装 deno；"
+                            "若仍为空，多半是 Cookies 失效。" + RELOGIN_STEPS)
+    errs = [l.strip() for l in text.splitlines() if l.strip().startswith("ERROR")]
+    tail = errs[-1][:200] if errs else f"yt-dlp 退出码 {rc}"
+    return VerifyResult(False, logged if logged else None, None, f"✗ 检测失败：{tail}")
+
+
+def verify_youtube_cookies(cookies_path=None, *, run: Callable = None, base=None,
+                           url: str = YT_VERIFY_URL, timeout: float = 120) -> VerifyResult:
+    """用 yt-dlp 实测 ``cookies\youtube.com.txt``：是否识别为登录、年龄限制视频最高画质。
+
+    使用规范化的临时副本（yt-dlp 会回写 Cookies 文件），结束后删除；从不输出 cookie 值。
+    """
+    p = Path(cookies_path) if cookies_path else video_dl.stored_cookies_path_for_site("youtube.com")
+    if not p.is_file():
+        return VerifyResult(False, None, None, "还没有 YouTube 的 Cookies 文件。" + RELOGIN_STEPS)
+    b = list(base) if base else video_dl.find_ytdlp()
+    if not b:
+        return VerifyResult(False, None, None, "没有找到 yt-dlp，请先点「安装 / 更新 yt-dlp」。")
+    try:
+        tmp, _ = video_dl.write_normalized_cookies(p)
+    except video_dl.CookiesFileError as e:
+        return VerifyResult(False, None, None, f"✗ {e}")
+    try:
+        cmd = b + ["-v", "--no-playlist", "--no-warnings", "-f", video_dl.DEFAULT_FORMAT,
+                   "--print", "HEIGHT=%(height)s", "--cookies", str(tmp),
+                   "--remote-components", video_dl.YOUTUBE_REMOTE_COMPONENTS,
+                   "--extractor-args", video_dl.YOUTUBE_EXTRACTOR_ARGS]
+        deno = video_dl.find_deno()
+        if deno:
+            cmd += ["--js-runtimes", f"deno:{deno}"]
+        cmd.append(url)
+        rc, out = (run or video_dl.run_capture)(cmd, timeout)
+    finally:
+        video_dl.remove_file_quietly(tmp)
+    return classify_verify_output(rc, out)
