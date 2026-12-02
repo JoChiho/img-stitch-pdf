@@ -31,6 +31,7 @@ from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple, Union
 try:
     import tkinter as tk
     from tkinter import filedialog, messagebox, ttk
+    import ui_scroll
 except ImportError:  # 无 GUI 环境仍可导入核心导出逻辑（如 pytest）
     tk = None  # type: ignore
     filedialog = messagebox = ttk = None  # type: ignore
@@ -1573,6 +1574,7 @@ class CookiesStoreFrame(ttk.Frame if ttk is not None else object):  # type: igno
         self._hint_lbl = ttk.Label(
             self, textvariable=self.hint_var, style="Muted.TLabel", wraplength=780, justify=tk.LEFT
         )
+        self._hint_lbl._no_autowrap = True  # 自己按宽度折行
         self._hint_lbl.pack(fill=tk.X, pady=(4, 0))
         self.bind("<Configure>", self._on_configure, add="+")
         app.register_cookies_view(self)
@@ -3765,14 +3767,20 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
     THUMB_PAD = 8
     THUMB_COLS_MIN = 2
 
+    WIN_MIN_W = 720
+    WIN_MIN_H = 480
+    WIN_FLOOR_W = 1180
+    WIN_FLOOR_H = 880
+
     def __init__(self) -> None:
         super().__init__()
         self.title("PDF 工具箱 — 图片转 PDF · OCR 翻译 · 视频 / 图集下载 · 视频压缩 · 视频翻译")
         self._theme_key = get_ui_theme_config()
         self._font_size = UI_FONT_SIZES.get(get_ui_font_size_config(), 10)
         self._apply_palette(self._theme_key)
-        self.minsize(960, 640)
-        self._restore_window_geometry()
+        self.minsize(self.WIN_MIN_W, self.WIN_MIN_H)
+        # 先隐藏，等界面建好、算好大小后再显示，避免先小后大闪一下。
+        self.withdraw()
 
         self.paths: List[Path] = []
         self.source_folder: Optional[Path] = None
@@ -3786,6 +3794,8 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
         # Tabbed UI
         self._notebook: Optional[ttk.Notebook] = None
         self._tab_frames: Dict[str, ttk.Frame] = {}
+        self._tab_scrolls: Dict[str, "ui_scroll.ScrollFrame"] = {}
+        self._tab_bodies: Dict[str, ttk.Frame] = {}
         self._panels: Dict[str, "ToolPanel"] = {}
         self._cookies_views: List["CookiesStoreFrame"] = []
         self._job_tab: Optional[str] = None
@@ -3841,6 +3851,7 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._refresh_output_dir_label()
         self.protocol("WM_DELETE_WINDOW", self._on_app_close)
         self.select_tab(get_ui_last_tab_config())
+        self._apply_initial_geometry()
         self.after(800, self._refresh_jobs_indicator)
         # Do NOT block Tk startup with Ollama HTTP or translate_local import.
         self.after(150, self._refresh_ollama_model_combo_async)
@@ -4122,13 +4133,17 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
         # --- top bar: title + 设定 ---
         top = ttk.Frame(self, style="Topbar.TFrame", padding=(16, 10, 12, 8))
         top.pack(fill=tk.X, side=tk.TOP)
+        # 「设定」按钮先 pack：窗口再窄也不会被副标题挤掉。
+        ttk.Button(top, text="⚙ 设定", style="Topbar.TButton", command=self.open_settings).pack(side=tk.RIGHT)
         ttk.Label(top, text="PDF 工具箱", style="AppTitle.TLabel").pack(side=tk.LEFT)
-        ttk.Label(
+        sub = ttk.Label(
             top,
             text="图片转 PDF · OCR 翻译 · 视频下载 · 图集下载 · 视频压缩 · 视频翻译 · 小说朗读",
             style="AppSub.TLabel",
-        ).pack(side=tk.LEFT, padx=(12, 0), pady=(4, 0))
-        ttk.Button(top, text="⚙ 设定", style="Topbar.TButton", command=self.open_settings).pack(side=tk.RIGHT)
+        )
+        sub.pack(side=tk.LEFT, padx=(12, 0), pady=(4, 0))
+        # 窗口窄到放不下副标题时直接隐藏它（标题 + 设定始终可见）。
+        top.bind("<Configure>", lambda e, s=sub, t=top: self._fit_topbar_subtitle(t, s), add="+")
         tk.Frame(self, background=self.UI_BORDER, height=1).pack(fill=tk.X, side=tk.TOP)
 
         # --- status bar (packed before the notebook so it always stays visible) ---
@@ -4147,12 +4162,16 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
         nb = ttk.Notebook(self)
         nb.pack(fill=tk.BOTH, expand=True, padx=8, pady=(6, 6))
         self._notebook = nb
+        ui_scroll.install_wheel_dispatch(self)
         for key in UI_TAB_KEYS:
-            fr = ttk.Frame(nb, style="TFrame")
-            nb.add(fr, text=UI_TAB_TITLES[key])
-            self._tab_frames[key] = fr
-        self._build_pdf_tab(self._tab_frames["pdf"])
-        self._build_ocr_tab(self._tab_frames["ocr"])
+            # 每个标签页 = 可滚动容器：窗口够大时内容铺满，窗口小时出现滚动条，按钮永远够得着。
+            sf = ui_scroll.ScrollFrame(nb, background=self.UI_BG)
+            nb.add(sf, text=UI_TAB_TITLES[key])
+            self._tab_frames[key] = sf
+            self._tab_scrolls[key] = sf
+            self._tab_bodies[key] = sf.inner
+        self._build_pdf_tab(self._tab_bodies["pdf"])
+        self._build_ocr_tab(self._tab_bodies["ocr"])
         nb.bind("<<NotebookTabChanged>>", self._on_tab_changed)
 
         self._setup_file_drop()
@@ -4292,8 +4311,10 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
         self._thumb_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         self._thumb_scroll.pack(side=tk.RIGHT, fill=tk.Y)
         self._thumb_canvas.bind("<Configure>", self._on_thumb_canvas_configure)
+        self._thumb_canvas._wheel_handler = self._on_thumb_mousewheel  # type: ignore[attr-defined]
         self._thumb_canvas.bind("<Enter>", self._bind_thumb_wheel)
         self._thumb_canvas.bind("<Leave>", self._unbind_thumb_wheel)
+        self._thumb_inner._wheel_handler = self._on_thumb_mousewheel  # type: ignore[attr-defined]
         self._thumb_inner.bind("<Enter>", self._bind_thumb_wheel)
         self._thumb_inner.bind("<Leave>", self._unbind_thumb_wheel)
 
@@ -4427,7 +4448,7 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
         panel = self._panels.get(key)
         if panel is not None:
             return panel
-        tab = self._tab_frames.get(key)
+        tab = self._tab_bodies.get(key)
         if tab is None:
             return None
         cls = globals()[self.PANEL_CLASSES[key]]
@@ -4503,19 +4524,73 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
             pass
 
     # ---------------------------------------------------------- window state
-    def _restore_window_geometry(self) -> None:
+    def _fit_topbar_subtitle(self, top, sub) -> None:
+        try:
+            need = sub.winfo_reqwidth() + 360
+            if top.winfo_width() < need:
+                if sub.winfo_manager():
+                    sub.pack_forget()
+            elif not sub.winfo_manager():
+                sub.pack(side=tk.LEFT, padx=(12, 0), pady=(4, 0))
+        except tk.TclError:
+            pass
+
+    def _apply_initial_geometry(self) -> None:
+        """启动时决定窗口大小/位置，然后显示窗口。
+
+        * 有上次保存的大小：按「工作区（扣掉任务栏）+ 所有显示器」校正后使用；
+        * 没有：用当前标签页内容所需大小（实测窗口外框占用后计算），不小于 1180x880，
+          不超过工作区，并在工作区居中。
+        """
         geom, zoomed = get_ui_window_config()
         try:
-            sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+            self.update_idletasks()
+            area = ui_scroll.work_area(self)
+            virt = ui_scroll.virtual_screen(self)
+            g = parse_geometry(geom) if geom else None
+            if g is not None:
+                w, h, x, y = g
+            else:
+                w, h = self._measure_default_size(area)
+                x = y = None
+            w, h, x, y = ui_scroll.fit_geometry_to_area(w, h, x, y, area, virt, self.WIN_MIN_W, self.WIN_MIN_H)
+            self.geometry(f"{w}x{h}+{x}+{y}")
         except tk.TclError:
-            sw, sh = 1920, 1080
-        fixed = clamp_geometry(geom, sw, sh) if geom else None
-        self.geometry(fixed or f"{min(1180, sw)}x{min(800, max(640, sh - 80))}")
+            self.geometry(f"{self.WIN_FLOOR_W}x{self.WIN_FLOOR_H}")
+        try:
+            self.attributes("-alpha", 1.0)
+        except tk.TclError:
+            pass
+        self.deiconify()
         if zoomed and sys.platform == "win32":
             try:
                 self.state("zoomed")
             except tk.TclError:
                 pass
+
+    def _measure_default_size(self, area) -> Tuple[int, int]:
+        """透明地先显示一次，量出窗口外框占用，再算出能装下当前标签页内容的大小。"""
+        sf = self._tab_scrolls.get(self._current_tab_key())
+        pw = min(self.WIN_FLOOR_W, area[2])
+        ph = min(self.WIN_FLOOR_H, area[3])
+        chrome_w, chrome_h = 60, 200
+        try:
+            self.attributes("-alpha", 0.0)
+            self.geometry(f"{pw}x{ph}+{area[0]}+{area[1]}")
+            self.deiconify()
+            self.update()
+            if sf is not None:
+                chrome_w = self.winfo_width() - sf.winfo_width() + sf.vsb.winfo_reqwidth()
+                chrome_h = self.winfo_height() - sf.winfo_height() + sf.hsb.winfo_reqheight()
+            self.withdraw()
+        except tk.TclError:
+            pass
+        req_w = (sf.inner.winfo_reqwidth() if sf else 0) + max(0, chrome_w)
+        req_h = (sf.inner.winfo_reqheight() if sf else 0) + max(0, chrome_h)
+        return ui_scroll.compute_default_size(
+            req_w, req_h, area[2], area[3], self.WIN_MIN_W, self.WIN_MIN_H,
+            self.WIN_FLOOR_W, self.WIN_FLOOR_H,
+        )
 
     def _save_window_state(self) -> None:
         try:
@@ -5103,21 +5178,12 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
             self._thumb_canvas.yview_scroll(1, "units")
 
     def _bind_thumb_wheel(self, _event=None) -> None:
-        if self._thumb_canvas is None:
-            return
-        # Windows / macOS
-        self.bind_all("<MouseWheel>", self._on_thumb_mousewheel)
-        # Linux
-        self.bind_all("<Button-4>", self._on_thumb_mousewheel)
-        self.bind_all("<Button-5>", self._on_thumb_mousewheel)
+        # 滚轮由 ui_scroll.install_wheel_dispatch 统一分发：鼠标在缩略图区域时调用 _wheel_handler。
+        # （不再 bind_all / unbind_all，避免把整个窗口的滚轮分发顶掉。）
+        return
 
     def _unbind_thumb_wheel(self, _event=None) -> None:
-        try:
-            self.unbind_all("<MouseWheel>")
-            self.unbind_all("<Button-4>")
-            self.unbind_all("<Button-5>")
-        except tk.TclError:
-            pass
+        return
 
     # ----------------------------------------------------------- status
     def _set_status(self, msg: str) -> None:
