@@ -1,10 +1,36 @@
-# Creates a Desktop .lnk that launches this app with pythonw (no console).
+﻿# Creates or updates a Desktop .lnk that launches this app with pythonw (no console).
+#
+# This file is saved as UTF-8 with BOM. Windows PowerShell 5.1 reads a no-BOM
+# script as the system ANSI code page (GBK on Chinese Windows). A previous
+# version stored the Description as UTF-8 without a BOM, so the hover text
+# became mojibake (e.g. "鍒涘缓..." / "鍥剧墖瀵煎嚭..."). All user-visible
+# Chinese strings below are built from Unicode code points so they stay
+# correct even if the BOM is ever stripped.
+#
+# If a shortcut that already points at this project exists (for example the
+# user renamed it to PDF.lnk), it is updated in place and is NOT renamed.
+# A new shortcut is created only when none exists.
+#
 # Usage: powershell -NoProfile -ExecutionPolicy Bypass -File .\create_desktop_shortcut.ps1
 
 $ErrorActionPreference = "Stop"
 
+function New-UnicodeString([int[]]$CodePoints) {
+    -join ($CodePoints | ForEach-Object { [char]$_ })
+}
+
+# "图片转 PDF 工具箱"
+$Description = New-UnicodeString @(
+    0x56FE, 0x7247, 0x8F6C, 0x0020,
+    0x0050, 0x0044, 0x0046, 0x0020,
+    0x5DE5, 0x5177, 0x7BB1
+)
+# Default name for a brand-new shortcut: "PDF工具箱.lnk"
+$DefaultName = (New-UnicodeString @(0x0050, 0x0044, 0x0046, 0x5DE5, 0x5177, 0x7BB1)) + ".lnk"
+
 $ProjectDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $MainPy = Join-Path $ProjectDir "main.py"
+$IconPath = Join-Path $ProjectDir "assets\app.ico"
 
 if (-not (Test-Path -LiteralPath $MainPy)) {
     Write-Error "main.py not found: $MainPy"
@@ -39,26 +65,76 @@ function Find-Pythonw {
     throw "pythonw.exe / python.exe not found. Install Python or activate the venv first."
 }
 
-$Pythonw = Find-Pythonw
-
-$Desktop = [Environment]::GetFolderPath("Desktop")
-if (-not $Desktop) {
-    $Desktop = Join-Path $env:USERPROFILE "Desktop"
+function Get-DesktopDir {
+    $desktop = [Environment]::GetFolderPath("Desktop")
+    if ($desktop -and (Test-Path -LiteralPath $desktop)) { return $desktop }
+    $fallback = Join-Path $env:USERPROFILE "Desktop"
+    if (Test-Path -LiteralPath $fallback) { return $fallback }
+    $one = Join-Path $env:USERPROFILE "OneDrive\Desktop"
+    if (Test-Path -LiteralPath $one) { return $one }
+    return $desktop
 }
-$LnkNames = @("PDF.lnk", "图片拼接转PDF.lnk")
-$WshShell = New-Object -ComObject WScript.Shell
-foreach ($name in $LnkNames) {
-    $LnkPath = Join-Path $Desktop $name
-    $Shortcut = $WshShell.CreateShortcut($LnkPath)
+
+function Test-ShortcutPointsHere($Shortcut, $MainPy, $ProjectDir) {
+    $args = ""
+    if ($Shortcut.Arguments) { $args = [string]$Shortcut.Arguments }
+    $work = ""
+    if ($Shortcut.WorkingDirectory) { $work = [string]$Shortcut.WorkingDirectory }
+    $main = [string]$MainPy
+    $proj = [string]$ProjectDir
+    if ($args.IndexOf($main, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+        return $true
+    }
+    return $false
+}
+
+function Set-ShortcutAppearance($Shortcut, $Description, $IconPath) {
+    $Shortcut.Description = $Description
+    if ($IconPath -and (Test-Path -LiteralPath $IconPath)) {
+        $Shortcut.IconLocation = "$IconPath,0"
+    }
+}
+
+function Set-ShortcutTarget($Shortcut, $Pythonw, $MainPy, $ProjectDir) {
     $Shortcut.TargetPath = $Pythonw
     $Shortcut.Arguments = "`"$MainPy`""
     $Shortcut.WorkingDirectory = $ProjectDir
     $Shortcut.WindowStyle = 1
-    $Shortcut.Description = "图片导出为多页 PDF"
+}
+
+$Pythonw = Find-Pythonw
+$Desktop = Get-DesktopDir
+if (-not $Desktop) { throw "Desktop folder not found." }
+
+$WshShell = New-Object -ComObject WScript.Shell
+$existing = @()
+Get-ChildItem -LiteralPath $Desktop -Filter *.lnk -ErrorAction SilentlyContinue | ForEach-Object {
+    $s = $WshShell.CreateShortcut($_.FullName)
+    if (Test-ShortcutPointsHere $s $MainPy $ProjectDir) {
+        $existing += $_.FullName
+    }
+}
+
+if ($existing.Count -gt 0) {
+    foreach ($lnk in $existing) {
+        $Shortcut = $WshShell.CreateShortcut($lnk)
+        # Keep the filename the user chose. Refresh target + appearance.
+        Set-ShortcutTarget $Shortcut $Pythonw $MainPy $ProjectDir
+        Set-ShortcutAppearance $Shortcut $Description $IconPath
+        $Shortcut.Save()
+        Write-Host "Updated shortcut:"
+        Write-Host "  $lnk"
+    }
+} else {
+    $LnkPath = Join-Path $Desktop $DefaultName
+    $Shortcut = $WshShell.CreateShortcut($LnkPath)
+    Set-ShortcutTarget $Shortcut $Pythonw $MainPy $ProjectDir
+    Set-ShortcutAppearance $Shortcut $Description $IconPath
     $Shortcut.Save()
     Write-Host "Created shortcut:"
     Write-Host "  $LnkPath"
 }
+
 Write-Host "Target: $Pythonw"
 Write-Host "Args:   `"$MainPy`""
 Write-Host "Start in: $ProjectDir"

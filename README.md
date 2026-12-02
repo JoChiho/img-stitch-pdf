@@ -91,11 +91,13 @@ python main.py
 powershell -NoProfile -ExecutionPolicy Bypass -File .\create_desktop_shortcut.ps1
 ```
 
-快捷方式默认创建在当前用户桌面，名称为 `图片导出PDF.lnk`：
+快捷方式默认创建在当前用户桌面。若桌面上已有指向本应用的快捷方式（例如已改名为 `PDF.lnk`），会就地更新说明和图标，**不改文件名**；否则新建 `PDF工具箱.lnk`。
 
 - 目标：`pythonw.exe`
 - 参数：项目下的 `main.py`（带引号）
 - 起始位置：项目目录
+- 说明：`图片转 PDF 工具箱`（用 Unicode 码点写入，避免 PowerShell 5.1 把 UTF-8 当 GBK 读而乱码）
+- 图标：`assets/app.ico`
 
 双击快捷方式即可无控制台窗口启动。
 

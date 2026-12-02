@@ -816,19 +816,102 @@ def _which(cmd: str) -> Optional[str]:
     return which(cmd)
 
 
-def create_desktop_shortcut(
-    project_dir: Optional[Path] = None,
-    shortcut_name: str = "图片拼接转PDF.lnk",
-) -> Path:
-    """在用户桌面创建 .lnk：用 pythonw 启动 main.py，工作目录=项目目录。"""
-    project_dir = Path(project_dir or PROJECT_DIR).resolve()
-    main_py = project_dir / "main.py"
-    if not main_py.is_file():
-        raise FileNotFoundError(f"找不到 main.py: {main_py}")
+APP_ICON_PATH = PROJECT_DIR / "assets" / "app.ico"
+APP_USER_MODEL_ID = "JoChiho.ImgStitchPDF"
+SHORTCUT_DESCRIPTION = "图片转 PDF 工具箱"
+DEFAULT_SHORTCUT_NAME = "PDF工具箱.lnk"
 
-    desktop = Path(os.path.join(os.path.expanduser("~"), "Desktop"))
+
+def set_app_user_model_id(app_id: str = APP_USER_MODEL_ID) -> None:
+    """让 pythonw 启动的窗口在任务栏独立分组，并使用应用自己的图标。"""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(str(app_id))
+    except Exception:
+        pass
+
+
+def apply_window_icon(window) -> None:
+    """为 Tk 窗口设置应用图标；找不到文件或调用失败时静默回退。"""
+    if tk is None or window is None:
+        return
+    ico = APP_ICON_PATH
+    if not ico.is_file():
+        return
+    path = str(ico)
+    try:
+        window.iconbitmap(path)
+    except Exception:
+        pass
+    try:
+        window.iconbitmap(default=path)
+    except Exception:
+        pass
+    if ImageTk is None:
+        return
+    try:
+        img = Image.open(ico)
+        # ICO 可能含多尺寸，取最大的一档，任务栏更清晰
+        try:
+            if hasattr(img, "ico") and hasattr(img.ico, "sizes"):
+                sizes = list(img.ico.sizes() or [])
+                if sizes:
+                    best = max(sizes, key=lambda s: s[0] * s[1])
+                    img = img.ico.getimage(best)
+        except Exception:
+            pass
+        img = img.convert("RGBA")
+        if max(img.size) > 256:
+            img = img.resize((256, 256), Image.Resampling.LANCZOS)
+        photo = ImageTk.PhotoImage(img)
+        window.iconphoto(True, photo)
+        window._app_icon_photo = photo  # 防止被 GC 收掉
+    except Exception:
+        pass
+
+
+def powershell_unicode_literal(text: str) -> str:
+    """生成只含 ASCII 的 PowerShell 表达式，求值结果为 *text*。
+
+    Windows PowerShell 5.1 默认按系统 ANSI（中文 Windows 为 GBK）读无 BOM
+    脚本；把 UTF-8 中文直接写进 .lnk 的 Description 就会变成「鍒涘缓…」
+    这类乱码。用码点拼接可彻底避开源文件编码问题。
+    """
+    if text == "":
+        return '""'
+    parts = ", ".join(f"0x{ord(ch):04X}" for ch in text)
+    return f"(-join (({parts}) | ForEach-Object {{ [char]$_ }}))"
+
+
+def shortcut_targets_app(
+    arguments: str,
+    working_directory: str,
+    main_py: Path,
+    project_dir: Path,
+) -> bool:
+    """判断一个快捷方式（目标参数 + 工作目录）是否指向本应用。"""
+    args = (arguments or "").replace("/", "\\")
+    work = (working_directory or "").replace("/", "\\").rstrip("\\")
+    main = str(main_py).replace("/", "\\")
+    proj = str(project_dir).replace("/", "\\").rstrip("\\")
+    if main.lower() in args.lower():
+        return True
+    # 仅当参数是相对的 main.py（不是指向别的项目的绝对路径）且工作目录是本项目
+    token = args.strip().strip('"').strip("'")
+    if Path(token).name.lower() == "main.py" and not Path(token).is_absolute() and work.lower() == proj.lower():
+        return True
+    return False
+
+
+def _iter_desktop_dirs() -> List[Path]:
+    dirs: List[Path] = []
+    home = Path(os.path.expanduser("~"))
     if sys.platform == "win32":
         try:
+            import ctypes
             import ctypes.wintypes
 
             CSIDL_DESKTOP = 0
@@ -838,45 +921,242 @@ def create_desktop_shortcut(
                 None, CSIDL_DESKTOP, None, SHGFP_TYPE_CURRENT, buf
             )
             if buf.value:
-                desktop = Path(buf.value)
+                dirs.append(Path(buf.value))
         except Exception:
             pass
-        one = Path(os.path.expanduser("~")) / "OneDrive" / "Desktop"
-        if not desktop.is_dir() and one.is_dir():
-            desktop = one
+        dirs.append(home / "Desktop")
+        dirs.append(home / "OneDrive" / "Desktop")
+    else:
+        dirs.append(home / "Desktop")
+    seen = set()
+    out: List[Path] = []
+    for d in dirs:
+        try:
+            key = str(d.resolve()) if d.exists() else str(d)
+        except Exception:
+            key = str(d)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(d)
+    return out
 
+
+def resolve_desktop_dir() -> Path:
+    """当前用户桌面（Windows 上优先用 Shell 提供的真实路径，含 OneDrive 桌面）。"""
+    for d in _iter_desktop_dirs():
+        if d.is_dir():
+            return d
+    desktop = Path(os.path.join(os.path.expanduser("~"), "Desktop"))
     desktop.mkdir(parents=True, exist_ok=True)
-    lnk_path = desktop / shortcut_name
-    pythonw = find_pythonw()
+    return desktop
 
-    if sys.platform == "win32":
-        ps = f"""
-$WshShell = New-Object -ComObject WScript.Shell
-$Shortcut = $WshShell.CreateShortcut('{str(lnk_path).replace("'", "''")}')
-$Shortcut.TargetPath = '{str(pythonw).replace("'", "''")}'
-$Shortcut.Arguments = '"{str(main_py).replace("'", "''")}"'
-$Shortcut.WorkingDirectory = '{str(project_dir).replace("'", "''")}'
-$Shortcut.WindowStyle = 1
-$Shortcut.Description = '图片/PDF 导出为多页 PDF'
-$Shortcut.Save()
-"""
-        subprocess.run(
-            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps],
+
+def _run_powershell_script(script: str) -> subprocess.CompletedProcess:
+    """把脚本写成 UTF-8 BOM 临时文件再执行，避免 -Command 的编码坑。"""
+    tmp = tempfile.NamedTemporaryFile(
+        "w", suffix=".ps1", delete=False, encoding="utf-8-sig"
+    )
+    try:
+        tmp.write(script)
+        tmp.close()
+        return subprocess.run(
+            [
+                "powershell",
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                tmp.name,
+            ],
             check=True,
             capture_output=True,
             text=True,
-        )
-    else:
-        sh_path = desktop / "图片导出PDF.sh"
-        sh_path.write_text(
-            f"#!/bin/sh\ncd '{project_dir}' && exec '{sys.executable}' main.py\n",
             encoding="utf-8",
+            errors="replace",
         )
-        sh_path.chmod(0o755)
-        return sh_path
+    finally:
+        try:
+            os.unlink(tmp.name)
+        except OSError:
+            pass
 
-    return lnk_path
 
+def _read_shortcut_props(lnk_path: Path) -> dict:
+    path_lit = powershell_unicode_literal(str(lnk_path))
+    script = f"""
+$OutputEncoding = [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$WshShell = New-Object -ComObject WScript.Shell
+$s = $WshShell.CreateShortcut({path_lit})
+Write-Output ("TARGET=" + $s.TargetPath)
+Write-Output ("ARGS=" + $s.Arguments)
+Write-Output ("WORK=" + $s.WorkingDirectory)
+Write-Output ("DESC=" + $s.Description)
+Write-Output ("ICON=" + $s.IconLocation)
+Write-Output ("STYLE=" + $s.WindowStyle)
+Write-Output ("HOTKEY=" + $s.Hotkey)
+"""
+    proc = _run_powershell_script(script)
+    out: dict = {
+        "TargetPath": "",
+        "Arguments": "",
+        "WorkingDirectory": "",
+        "Description": "",
+        "IconLocation": "",
+        "WindowStyle": "",
+        "Hotkey": "",
+    }
+    key_map = {
+        "TARGET": "TargetPath",
+        "ARGS": "Arguments",
+        "WORK": "WorkingDirectory",
+        "DESC": "Description",
+        "ICON": "IconLocation",
+        "STYLE": "WindowStyle",
+        "HOTKEY": "Hotkey",
+    }
+    for line in (proc.stdout or "").splitlines():
+        if "=" not in line:
+            continue
+        k, _, v = line.partition("=")
+        mapped = key_map.get(k.strip())
+        if mapped is not None:
+            out[mapped] = v
+    return out
+
+
+def list_existing_app_shortcuts(
+    desktop_dir: Path,
+    main_py: Path,
+    project_dir: Path,
+) -> List[Path]:
+    """桌面上已经指向本应用 main.py 的 .lnk（不改文件名，只查找）。"""
+    if not desktop_dir.is_dir():
+        return []
+    if sys.platform != "win32":
+        return []
+    desktop_lit = powershell_unicode_literal(str(desktop_dir))
+    main_lit = powershell_unicode_literal(str(main_py))
+    proj_lit = powershell_unicode_literal(str(project_dir))
+    script = f"""
+$OutputEncoding = [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$WshShell = New-Object -ComObject WScript.Shell
+$desktop = {desktop_lit}
+$main = {main_lit}
+$proj = {proj_lit}
+Get-ChildItem -LiteralPath $desktop -Filter *.lnk -ErrorAction SilentlyContinue | ForEach-Object {{
+    $s = $WshShell.CreateShortcut($_.FullName)
+    $a = [string]$s.Arguments
+    $work = [string]$s.WorkingDirectory
+    if ($a.IndexOf($main, [StringComparison]::OrdinalIgnoreCase) -ge 0) {{ Write-Output $_.FullName }}
+}}
+"""
+    proc = _run_powershell_script(script)
+    found: List[Path] = []
+    for line in (proc.stdout or "").splitlines():
+        line = line.strip()
+        if line:
+            found.append(Path(line))
+    return found
+
+
+def write_windows_shortcut(
+    lnk_path: Path,
+    *,
+    target: Optional[Path] = None,
+    arguments: Optional[str] = None,
+    working_directory: Optional[Path] = None,
+    description: str = SHORTCUT_DESCRIPTION,
+    icon_path: Optional[Path] = None,
+    appearance_only: bool = False,
+) -> None:
+    """创建或更新 Windows .lnk。
+
+    *appearance_only* 为真时只改 Description 和 IconLocation，其它属性保持不变。
+    全部字符串经码点表达式传入 PowerShell，不依赖脚本文件编码。
+    """
+    lnk_lit = powershell_unicode_literal(str(lnk_path))
+    desc_lit = powershell_unicode_literal(description)
+    lines = [
+        "$OutputEncoding = [Console]::OutputEncoding = [System.Text.Encoding]::UTF8",
+        "$WshShell = New-Object -ComObject WScript.Shell",
+        f"$Shortcut = $WshShell.CreateShortcut({lnk_lit})",
+    ]
+    if not appearance_only:
+        if target is None or arguments is None or working_directory is None:
+            raise ValueError("创建快捷方式需要 target、arguments 和 working_directory")
+        lines.append(f"$Shortcut.TargetPath = {powershell_unicode_literal(str(target))}")
+        lines.append(f"$Shortcut.Arguments = {powershell_unicode_literal(arguments)}")
+        lines.append(
+            f"$Shortcut.WorkingDirectory = {powershell_unicode_literal(str(working_directory))}"
+        )
+        lines.append("$Shortcut.WindowStyle = 1")
+    lines.append(f"$Shortcut.Description = {desc_lit}")
+    if icon_path is not None and Path(icon_path).is_file():
+        lines.append(
+            f"$Shortcut.IconLocation = {powershell_unicode_literal(str(icon_path) + ',0')}"
+        )
+    lines.append("$Shortcut.Save()")
+    _run_powershell_script("\n".join(lines) + "\n")
+
+
+def create_desktop_shortcut(
+    project_dir: Optional[Path] = None,
+    shortcut_name: str = DEFAULT_SHORTCUT_NAME,
+    desktop_dir: Optional[Path] = None,
+    appearance_only: bool = False,
+) -> Path:
+    """在用户桌面创建或更新 .lnk：用 pythonw 启动 main.py，工作目录=项目目录。
+
+    若桌面上已有指向本应用的快捷方式（例如用户已改名为 PDF.lnk），则就地
+    更新说明和图标，不改文件名，也不再另建一份。
+    """
+    project_dir = Path(project_dir or PROJECT_DIR).resolve()
+    main_py = project_dir / "main.py"
+    if not main_py.is_file():
+        raise FileNotFoundError(f"找不到 main.py: {main_py}")
+
+    desktop = Path(desktop_dir) if desktop_dir is not None else resolve_desktop_dir()
+    desktop.mkdir(parents=True, exist_ok=True)
+
+    icon = project_dir / "assets" / "app.ico"
+    if not icon.is_file():
+        icon = APP_ICON_PATH
+
+    if sys.platform == "win32":
+        existing = list_existing_app_shortcuts(desktop, main_py, project_dir)
+        if existing:
+            for lnk_path in existing:
+                write_windows_shortcut(
+                    lnk_path,
+                    target=find_pythonw(),
+                    arguments=f'"{main_py}"',
+                    working_directory=project_dir,
+                    description=SHORTCUT_DESCRIPTION,
+                    icon_path=icon if icon.is_file() else None,
+                    appearance_only=appearance_only,
+                )
+            return existing[0]
+
+        lnk_path = desktop / shortcut_name
+        write_windows_shortcut(
+            lnk_path,
+            target=find_pythonw(),
+            arguments=f'"{main_py}"',
+            working_directory=project_dir,
+            description=SHORTCUT_DESCRIPTION,
+            icon_path=icon if icon.is_file() else None,
+            appearance_only=False,
+        )
+        return lnk_path
+
+    sh_path = desktop / "图片导出PDF.sh"
+    sh_path.write_text(
+        f"#!/bin/sh\ncd '{project_dir}' && exec '{sys.executable}' main.py\n",
+        encoding="utf-8",
+    )
+    sh_path.chmod(0o755)
+    return sh_path
 
 
 DEFAULT_OCR_ENGINE = "paddle"
@@ -3775,8 +4055,10 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
     WIN_SAVED_MIN_H = 700
 
     def __init__(self) -> None:
+        set_app_user_model_id()
         super().__init__()
         self.title("PDF 工具箱 — 图片转 PDF · OCR 翻译 · 视频 / 图集下载 · 视频压缩 · 视频翻译")
+        apply_window_icon(self)
         self._theme_key = get_ui_theme_config()
         self._font_size = UI_FONT_SIZES.get(get_ui_font_size_config(), 10)
         self._apply_palette(self._theme_key)
@@ -6358,8 +6640,11 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
             messagebox.showerror("创建失败", str(e))
             self._set_status(f"创建快捷方式失败：{e}")
             return
-        self._set_status(f"已创建桌面快捷方式：{lnk}")
-        messagebox.showinfo("完成", f"已创建桌面快捷方式：\n{lnk}")
+        self._set_status(f"已创建或更新桌面快捷方式：{lnk}")
+        messagebox.showinfo(
+            "完成",
+            f"已创建或更新桌面快捷方式：\n{lnk}\n（如已有快捷方式，会保留你改过的名称）",
+        )
 
     def export_pdf(self) -> None:
         """普通导出；若勾选「本地翻译后导出」则走翻译管线。"""
@@ -6648,6 +6933,7 @@ def main() -> None:
         pass
     if tk is None:
         raise SystemExit("需要 tkinter 才能启动界面。请安装 python3-tk 或使用带 Tk 的 Python。")
+    set_app_user_model_id()
     app = App()
     app.mainloop()
 
