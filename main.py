@@ -3771,6 +3771,8 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
     WIN_MIN_H = 480
     WIN_FLOOR_W = 1180
     WIN_FLOOR_H = 880
+    WIN_SAVED_MIN_W = 900
+    WIN_SAVED_MIN_H = 700
 
     def __init__(self) -> None:
         super().__init__()
@@ -4027,6 +4029,12 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
                         lightcolor=accent, darkcolor=accent, thickness=14)
         style.configure("TScrollbar", background=card, troughcolor=bg, bordercolor=border,
                         arrowcolor=muted)
+        # 标签页外层的滚动条：更宽、滑块用主题色，一眼能看到「这里还能滚动」。
+        for _orient in ("Vertical", "Horizontal"):
+            _sb = f"Tab.{_orient}.TScrollbar"
+            style.configure(_sb, background=accent, troughcolor=self.UI_HEADER_BG, bordercolor=border,
+                            arrowcolor=self.UI_ACCENT_TEXT, arrowsize=20, gripcount=0, relief="flat")
+            style.map(_sb, background=[("active", self.UI_ACCENT_HOVER), ("pressed", self.UI_ACCENT_HOVER)])
         style.configure("Horizontal.TScale", background=card, troughcolor=self.UI_HINT_BG)
         style.configure("TLabelframe", background=card, bordercolor=border, relief="solid", borderwidth=1)
         style.configure("TLabelframe.Label", background=card, foreground=accent,
@@ -4548,6 +4556,8 @@ class App(tk.Tk if tk is not None else object):  # type: ignore[misc]
             area = ui_scroll.work_area(self)
             virt = ui_scroll.virtual_screen(self)
             g = parse_geometry(geom) if geom else None
+            if g is not None and (g[0] < self.WIN_SAVED_MIN_W or g[1] < self.WIN_SAVED_MIN_H):
+                g = None  # 上次保存的窗口太小（会遮住按钮）就不沿用，改按内容自动算大小
             if g is not None:
                 w, h, x, y = g
             else:

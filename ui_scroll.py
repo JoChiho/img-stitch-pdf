@@ -137,8 +137,8 @@ class ScrollFrame(ttk.Frame):
                 background = None
         if background:
             self.canvas.configure(background=background)
-        self.vsb = ttk.Scrollbar(self, orient=tk.VERTICAL, command=self.canvas.yview)
-        self.hsb = ttk.Scrollbar(self, orient=tk.HORIZONTAL, command=self.canvas.xview)
+        self.vsb = ttk.Scrollbar(self, orient=tk.VERTICAL, command=self.canvas.yview, style="Tab.Vertical.TScrollbar")
+        self.hsb = ttk.Scrollbar(self, orient=tk.HORIZONTAL, command=self.canvas.xview, style="Tab.Horizontal.TScrollbar")
         self.canvas.configure(yscrollcommand=self.vsb.set, xscrollcommand=self.hsb.set)
         self.canvas.grid(row=0, column=0, sticky="nsew")
         self.vsb.grid(row=0, column=1, sticky="ns")
